@@ -1,0 +1,119 @@
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/space-grotesk/500.css';
+@import '@fontsource/space-grotesk/600.css';
+@import '@fontsource/space-grotesk/700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import 'tailwindcss';
+
+/* Design tokens from the "testbed/log" mockups. */
+@theme {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Space Grotesk', 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --color-bg: #111113;
+  --color-panel: #17161a;
+  --color-card: #1c1b20;
+  --color-field: #141317;
+  --color-hover: #25232a;
+  --color-line: #2c2a31;
+  --color-line-strong: #3a3741;
+  --color-ink: #f2f0eb;
+  --color-ink-2: #d6d2ca;
+  --color-ink-3: #b4b0a8;
+  --color-muted: #9c978e;
+  --color-faint: #7a766e;
+
+  --color-accent: #2ee6c8;
+  --color-accent-soft: #8ff5e3;
+  --color-accent-ink: #04201b;
+  --color-violet: #9b8cff;
+  --color-violet-soft: #c3b8ff;
+  --color-amber: #ffb547;
+  --color-amber-soft: #ffcf85;
+  --color-danger: #ff8a8a;
+  --color-coral: #ff7a6b;
+  --color-blue: #5ab0ff;
+  --color-blue-soft: #9cceff;
+  --color-lime: #b8f35a;
+  --color-lime-soft: #cff78f;
+}
+
+@layer base {
+  html {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-bg);
+    background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+  a {
+    color: var(--color-accent);
+  }
+  a:hover {
+    color: var(--color-accent-soft);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  input[type='date']::-webkit-calendar-picker-indicator,
+  input[type='time']::-webkit-calendar-picker-indicator,
+  input[type='datetime-local']::-webkit-calendar-picker-indicator {
+    filter: invert(0.8);
+  }
+}
+
+@layer components {
+  .inp {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-field);
+    color: var(--color-ink);
+    font: 500 14px/1.5 var(--font-sans);
+    outline: none;
+  }
+  .inp:focus {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px rgba(46, 230, 200, 0.15);
+  }
+  .inp[aria-invalid='true'] {
+    border-color: var(--color-coral);
+  }
+  .inp:disabled {
+    opacity: 0.6;
+  }
+  textarea.inp {
+    resize: vertical;
+  }
+  .lbl {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-ink-3);
+  }
+  .card {
+    border-radius: 16px;
+    background: var(--color-card);
+    border: 1px solid var(--color-line);
+  }
+  .eyebrow {
+    font: 500 12px var(--font-mono);
+    color: var(--color-muted);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+}

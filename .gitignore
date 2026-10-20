@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+# secrets — never commit
+.env
+.env.*
+!.env.example
+*.local
+# local data / backups / captures must never enter the repo
+backups/
+*.pcap
+*.pcapng
+supabase/.temp/
+.vercel/
+.DS_Store
+Thumbs.db
