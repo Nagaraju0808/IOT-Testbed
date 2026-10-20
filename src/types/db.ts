@@ -75,7 +75,7 @@ export interface DeviceChange {
   changed_at: ISOTimestamp;
 }
 
-export /** One shared team report per date; any member may edit or submit it. */
+/** One shared team report per date; any member may edit or submit it. */
 export interface DailyReport extends RecordMeta {
   report_date: ISODate;
   start_time: string | null;

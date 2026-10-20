@@ -40,7 +40,7 @@ export const configDef: ResourceDef<ConfigChange> = {
     { name: 'verification_notes', label: 'How it was verified', type: 'textarea', rows: 2 },
     { name: 'notes', label: 'Notes', type: 'textarea', rows: 2 },
   ],
-  validate: (v) => (!v.device_id && !v.system_name ? { system_name: 'Choose the affected device or name the affected system.' } : {}),
+  validate: (v): Record<string, string> => (!v.device_id && !v.system_name ? { system_name: 'Choose the affected device or name the affected system.' } : {}),
   columns: (lk) => [
     { key: 'code', header: 'ID', render: (c) => <Mono className="text-muted">{c.code}</Mono>, sortValue: (c) => c.code, hideOnMobile: true },
     { key: 'when', header: 'When', render: (c) => formatDateTime(c.changed_at, c.timezone || lk.tz), sortValue: (c) => c.changed_at },

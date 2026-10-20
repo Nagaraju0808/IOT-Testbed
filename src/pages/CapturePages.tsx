@@ -14,7 +14,7 @@ export function CapturesPage() {
     (rows: Capture[]) => {
       const map = new Map<string, string[]>();
       for (const l of links.data ?? []) map.set(l.capture_id, [...(map.get(l.capture_id) ?? []), l.device_id]);
-      return rows.map((r) => ({ ...r, __devices: map.get(r.id) ?? [] }));
+      return rows.map((r) => ({ ...r, __devices: map.get(r.id) ?? [] })) as Capture[];
     },
     [links.data],
   );

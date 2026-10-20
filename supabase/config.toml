@@ -1,0 +1,25 @@
+# Supabase CLI configuration (local development and `supabase db push`).
+# The hosted project's Auth settings must ALSO be set in the dashboard:
+# Authentication > Sign In / Providers > "Allow new users to sign up" = OFF.
+project_id = "iot-testbed-log"
+
+[api]
+schemas = ["public"]
+max_rows = 1000
+
+[auth]
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/reset-password"]
+# No public registration: accounts are created by scripts/provision-user.mjs.
+enable_signup = false
+enable_anonymous_sign_ins = false
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+
+[auth.email]
+enable_signup = false
+enable_confirmations = true
+secure_password_change = true
+
+[storage]
+file_size_limit = "10MiB"
