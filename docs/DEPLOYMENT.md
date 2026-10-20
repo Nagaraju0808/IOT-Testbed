@@ -56,3 +56,18 @@ one for production. Never test with real research data in development.
 * Create a device, edit its firmware (reason required), check History.
 * Create today's team report from one account and submit it from another.
 * Move a record to Trash and restore it; confirm the Audit log entries.
+
+## Current production setup (2026-10-20)
+
+| | |
+|---|---|
+| App URL | https://iot-testbed-log.vercel.app |
+| Vercel | team **IOTTESTBED**, project `iot-testbed-log`, deploys on every push to `main` |
+| Deployment Protection | Vercel Authentication, *Standard* (previews + per-deployment URLs). The production domain is public but only shows the login page; data needs a team account (RLS). |
+| Supabase | project `iot-testbed-log` (ref `pvdeuiuxoxyrbmxlumkq`), region ap-south-1 (Mumbai), Free plan |
+| Database | migrations 0001–0008 applied through the Supabase connector. Their history names differ from the file names, so **do not run `supabase db push`** against this project without first aligning the history (`supabase migration repair`); apply new migrations in the SQL editor instead. |
+
+Still to do in the Supabase dashboard (not possible through the connector):
+* Authentication → Sign In / Providers → turn **"Allow new users to sign up" OFF**.
+* Authentication → URL Configuration → Site URL `https://iot-testbed-log.vercel.app`; redirect URLs
+  `https://iot-testbed-log.vercel.app/reset-password` and `http://localhost:5173/reset-password`.
