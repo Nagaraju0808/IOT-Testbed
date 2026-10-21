@@ -3,7 +3,6 @@ import type { Column } from '@/components/ui/DataTable';
 import type { Option } from '@/components/ui/Field';
 import type { IconName } from '@/components/ui/Icon';
 import type { Lookups } from '@/hooks/useLookups';
-import type { LinkTable } from './links';
 
 export type Values = Record<string, unknown>;
 
@@ -13,16 +12,10 @@ export type FieldType =
   | 'number'
   | 'integer'
   | 'date'
-  | 'time'
-  | 'datetime' // stored as timestamptz, edited in the team timezone
+  | 'time' // HH:MM:SS
   | 'select'
-  | 'boolean'
   | 'member' // team_members.user_id
-  | 'device'
-  | 'phase'
-  | 'ref' // single foreign key, see refTable
-  | 'links' // many-to-many through a link table (chips)
-  | 'tags'; // text[] edited as comma-separated values
+  | 'ref'; // a value from another list, see refTable
 
 export interface FieldDef {
   name: string;
@@ -30,9 +23,8 @@ export interface FieldDef {
   type: FieldType;
   required?: boolean | ((v: Values) => boolean);
   options?: Option[] | ((lk: Lookups, v: Values) => Option[]);
-  /** referenced table for 'ref' / 'links' */
-  refTable?: 'captures' | 'attack_runs' | 'config_changes' | 'problems' | 'decisions' | 'devices' | 'team_members';
-  link?: LinkTable;
+  /** list used by 'ref' fields */
+  refTable?: 'device_map' | 'team_members';
   help?: ReactNode;
   placeholder?: string;
   mono?: boolean;
@@ -41,20 +33,17 @@ export interface FieldDef {
   showIf?: (v: Values) => boolean;
   /** default for new records */
   initial?: (lk: Lookups) => unknown;
-  /** changing this on an existing record needs a reason (stored as change_reason) */
-  guarded?: boolean;
+  /** value cannot be changed after the record is created */
+  fixedAfterCreate?: boolean;
   min?: number;
   max?: number;
-  step?: string;
-  /** group heading shown above this field */
-  section?: string;
 }
 
 export interface FilterDef {
   name: string;
   label: string;
   options: (lk: Lookups) => Option[];
-  /** custom predicate; default compares row[name] === value */
+  /** custom predicate; default compares String(row[name]) === value */
   test?: (row: Values, value: string) => boolean;
 }
 
@@ -76,17 +65,13 @@ export interface ResourceDef<T extends { id: string; code: string }> {
   memberField?: keyof T & string;
   orderBy: string;
   ascending?: boolean;
+  /** secondary sort (applied in the browser) */
+  sort?: (a: T, b: T) => number;
   describe: (row: T, lk: Lookups) => string;
-  /** status shown next to the detail title */
-  statusOf?: (row: T) => string | null;
   /** extra validation (field -> message). The database validates again. */
   validate?: (v: Values, lk: Lookups, original: T | null) => Record<string, string>;
-  /** do guarded-field changes need a reason for this record? (default: yes when editing) */
-  reasonRequired?: (original: T, v: Values) => boolean;
-  /** extra content for the detail page "Related" tab */
-  related?: (row: T, lk: Lookups) => ReactNode;
-  /** extra overview content (e.g. tools) */
+  /** extra overview content */
   overviewExtra?: (row: T, lk: Lookups) => ReactNode;
-  /** custom form instead of the generic one */
-  customForm?: boolean;
+  /** CSV column order/headers matching the spreadsheet */
+  csv?: (lk: Lookups) => { header: string; value: (row: T) => unknown }[];
 }

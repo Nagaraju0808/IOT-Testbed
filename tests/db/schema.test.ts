@@ -151,10 +151,13 @@ describe('audit log is append-only', () => {
 });
 
 describe('device inventory history', () => {
-  it('requires a reason for tracked changes and stores previous/new values', async () => {
+  it('stores previous/new values for tracked changes, with an optional reason', async () => {
     await db.asUser(USERS.lead);
     const d = await newDevice('History device');
-    expect(await errorOf(db.query(`update devices set firmware_version = '1.1' where id = $1`, [d.id]))).toMatch(/reason is required/);
+    await db.query(`update devices set role = 'broker' where id = $1`, [d.id]); // no reason needed
+    const noReason = await one<{ reason: string }>(
+      `select reason from device_changes where device_id = $1 and field = 'role' order by id desc limit 1`, [d.id]);
+    expect(noReason.reason).toBe('Edited');
 
     await db.asUser(USERS.studentA);
     await db.query(`update devices set firmware_version = '1.1', change_reason = 'OTA update' where id = $1`, [d.id]);
@@ -167,10 +170,11 @@ describe('device inventory history', () => {
     expect(after.change_reason).toBeNull();
   });
 
-  it('prevents duplicate active devices', async () => {
+  it('prevents duplicate S.No values but allows identical items (e.g. three ESP32 DevKit V1)', async () => {
     await db.asUser(USERS.lead);
-    await newDevice('Duplicate me');
-    expect(await errorOf(newDevice('duplicate me'))).toMatch(/duplicate key/);
+    await db.query(`insert into devices (serial_no, category, name, make_model) values (901, 'Board', 'Microcontroller', 'ESP32 DevKit V1')`);
+    await db.query(`insert into devices (serial_no, category, name, make_model) values (902, 'Board', 'Microcontroller', 'ESP32 DevKit V1')`);
+    expect(await errorOf(db.query(`insert into devices (serial_no, category, name) values (901, 'Board', 'Other')`))).toMatch(/duplicate key/);
   });
 
   it('validates quantity', async () => {
@@ -483,6 +487,9 @@ describe('change reasons are never reused', () => {
 
     const d = await newDevice('Reason device');
     await db.query(`update devices set role = 'broker', change_reason = 'Repurposed' where id = $1`, [d.id]);
-    expect(await errorOf(db.query(`update devices set role = 'sensor' where id = $1`, [d.id]))).toMatch(/reason is required/);
+    await db.query(`update devices set role = 'sensor' where id = $1`, [d.id]);
+    const last = await one<{ reason: string }>(
+      `select reason from device_changes where device_id = $1 and field = 'role' order by id desc limit 1`, [d.id]);
+    expect(last.reason).toBe('Edited'); // the earlier reason "Repurposed" was not reused
   });
 });

@@ -67,8 +67,8 @@ are generated (`<table>/<record-id>/<uuid>.<ext>`). Files are opened via
 * **Supabase Free**: projects are paused after a period of inactivity
   (about a week) and must be resumed from the dashboard; database/storage
   size and bandwidth are limited; automatic daily backups and point-in-time
-  recovery are paid features — hence the manual weekly backup procedure in
-  docs/BACKUP.md; the default email sender is rate-limited (configure SMTP
+  recovery are paid features — download each page's CSV regularly as your
+  own copy; the default email sender is rate-limited (configure SMTP
   for reliable password emails).
 * **Vercel Hobby**: intended for non-commercial use; Deployment Protection
   options are more limited than on paid plans.

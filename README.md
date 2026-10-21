@@ -1,89 +1,59 @@
-# testbed/log — IoT Testbed Management System
+# testbed/log — IoT Testbed Lab Log
 
-A private web app for a three-person research team running IoT network
-experiments (benign traffic capture, controlled DDoS experiments in an
-isolated testbed, dataset generation, paper preparation). It replaces
-spreadsheets with one audited record of devices, daily reports,
-configuration changes, packet captures, attack runs, device impact, clock
-checks, problems, decisions and the eight-week plan.
+A private website for the three-person IoT DDoS testbed team. It replaces
+the team's two spreadsheets and contains **only their features**:
 
-> **This is a record-keeping tool.** It cannot start, schedule or send any
-> network traffic, and it never stores PCAP/PCAPNG files (those stay on the
-> research SSD; the app stores their metadata and checksums).
+| Page | Spreadsheet it replaces |
+|---|---|
+| **Today** | Today's slots from the Weekly schedule, the next Alexa queries, today's run-log count and checklist status |
+| **Run Log** | *Benign_Activity_Schedule_and_Run_Log.xlsx* › Run log (one row per event) |
+| **Daily Checklist** | › Daily checklist (Done / Not done / Issue, rows today and checks done are calculated) |
+| **Schedule** | › Weekly schedule + Alexa queries |
+| **Device Map** | › Device map (the codes used in the Run log) |
+| **Device Tracker** | *IoT DDoS Testbed — Device Tracker.xlsx* |
+| **How to use** | › How to use + the daily commands |
+
+Every page has **Download CSV** with the spreadsheet's column order.
+
+Behind the scenes (no extra pages): sign-in for the team only, a History
+tab on every row (who changed what, old → new), and "Show removed" +
+Restore instead of permanent deletion.
 
 | | |
 |---|---|
-| Frontend | React 19 + Vite + TypeScript + Tailwind CSS v4, React Router, TanStack Query, Recharts |
-| Backend | Supabase (PostgreSQL, Auth, private Storage) — all rules enforced in the database with RLS and triggers |
-| Hosting | Vercel (static build from the private GitHub repo) |
-| Tests | Vitest: database/RLS tests on PGlite (real Postgres in WebAssembly), unit and component tests |
+| Frontend | React 19 + Vite + TypeScript + Tailwind CSS v4 |
+| Backend | Supabase (PostgreSQL + Auth) with Row Level Security |
+| Hosting | Vercel — https://iot-testbed-log.vercel.app (deploys on every push to `main`) |
 
-## Quick start (development)
+## Development
 
 ```bash
 npm install
-cp .env.example .env.local      # then fill in VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
+cp .env.example .env.local      # VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
 npm run dev                      # http://localhost:5173
-npm test                         # all tests (no Supabase project needed)
-npm run build                    # typecheck + production build
+npm test                         # database + unit tests (no Supabase project needed)
+npm run build
 ```
 
-You need a Supabase project with the migrations applied and accounts
-provisioned before you can sign in — see **docs/DEPLOYMENT.md** and
-**docs/ACCOUNTS.md**.
+## Changing the reference content
 
-## Key rules (enforced by the database, not just the UI)
-
-* Exactly three authorised members (max 3 active), all with **equal rights**.
-  No public sign-up. Any other Supabase identity sees **zero rows**.
-* Every record stores creator, last editor, timestamps and Trash metadata.
-  Records are **soft-deleted** to Trash and can be restored; hard delete is
-  not permitted for app users.
-* An **append-only audit log** records create / update (old → new) /
-  delete / restore / link / unlink / export / validation / backup events.
-* The **daily report is one shared team report per date** — any of the
-  three members can start, edit and submit it; who did what is kept in the
-  history.
-* Phase A is benign-only; attack captures/runs need a phase that allows them.
-* Experimental conditions of captures and executed runs cannot be
-  changed without a written reason; the old/new values are kept.
-* Clock-check status is derived only from a measured offset and a
-  threshold. Impact metrics that were not measured have **no value**
-  (never 0).
-* Checksums are only “verified” when computed from the actual file
-  (in-browser, nothing uploaded); pasted values are “recorded”.
+The weekly schedule, Alexa queries, drop-down lists (actions, methods),
+checklist items and how-to-use text live in
+`src/features/sheets/data.ts`. Edit, commit and push.
 
 ## Project structure
 
 ```
-src/
-  components/      shared UI (ui/ kit, RecordHistory, AttachmentsPanel)
-  features/        one folder per module: def.tsx (fields/columns) + custom forms/pages
-    resources/     generic list / detail / form framework used by most modules
-    validation/    methodology validation engine (pure) + page
-    exports/       digest / weekly report builders + exports page
-  hooks/           auth, data and lookup hooks
-  layouts/         sidebar + header layout
-  lib/             Supabase client, environment checks
-  pages/           route-level pages
-  services/        data access (api.ts), exports, storage, error messages
-  types/           row types matching the SQL
-  utils/           filenames, CSV, time zones, clock offsets, SHA-256
-supabase/migrations/   schema, triggers, RLS, storage, RPC (apply in order)
-scripts/               admin tools: provision-user, checksum, verify-backup
-tests/                 db/ (PGlite + RLS), unit/, components/
-docs/                  security, accounts, deployment, backup, testing, checklist
+src/features/sheets/     data.ts (sheet reference content), defs.tsx (page columns/fields), pages.tsx
+src/features/resources/  generic list / detail / form used by every page
+src/components/          UI kit + RecordHistory
+src/hooks, src/services  auth, data access, CSV download
+supabase/migrations/     database schema, security rules (apply in order)
+scripts/provision-user.mjs  trusted account creation (service-role key, never in the browser)
+tests/                   db/ (real Postgres via PGlite, incl. RLS), unit/, components/
 ```
 
-**Adding a field:** add the column in a new migration, add it to the type
-in `src/types/db.ts`, then add a field entry in the module's `def.tsx`.
-The generic form, detail page, history and exports pick it up.
+Older tables from the first version (captures, attack runs, reports …)
+are still in the database with their data, but are no longer shown.
 
-## Documentation
-
-* [docs/SECURITY.md](docs/SECURITY.md) — access model, RLS, confidentiality, free-tier caveats
-* [docs/ACCOUNTS.md](docs/ACCOUNTS.md) — provisioning the three accounts
-* [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Supabase + Vercel setup, environment variables
-* [docs/BACKUP.md](docs/BACKUP.md) — weekly backup, verification, recovery
-* [docs/TESTING.md](docs/TESTING.md) — what is tested and how
-* [docs/CHECKLIST.md](docs/CHECKLIST.md) — feature checklist (verified / untested / outstanding)
+See docs/SECURITY.md, docs/ACCOUNTS.md, docs/DEPLOYMENT.md and docs/TESTING.md.

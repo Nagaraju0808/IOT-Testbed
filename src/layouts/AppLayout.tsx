@@ -1,45 +1,31 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Avatar } from '@/components/ui/Badge';
+import { LinkButton } from '@/components/ui/Button';
 import { Icon, LogoMark, Wordmark, type IconName } from '@/components/ui/Icon';
 import { useAuth } from '@/hooks/useAuth';
-import { useRows } from '@/hooks/useData';
-import type { DailyReport, Problem } from '@/types/db';
+import { useRows, useSettings } from '@/hooks/useData';
+import type { RunLogEntry } from '@/types/db';
 import { todayInTz } from '@/utils/time';
-import { useSettings } from '@/hooks/useData';
 
-const NAV: { to: string; label: string; icon: IconName; group?: string }[] = [
-  { to: '/', label: 'Dashboard', icon: 'dashboard' },
-  { to: '/reports', label: 'Daily report', icon: 'report' },
-  { to: '/devices', label: 'Devices', icon: 'device' },
-  { to: '/config', label: 'Config changes', icon: 'config' },
-  { to: '/captures', label: 'Captures', icon: 'capture' },
-  { to: '/runs', label: 'Attack runs', icon: 'run' },
-  { to: '/impact', label: 'Device impact', icon: 'impact' },
-  { to: '/clock', label: 'Clock sync', icon: 'clock' },
-  { to: '/problems', label: 'Problems & decisions', icon: 'problem' },
+const NAV: { to: string; label: string; icon: IconName }[] = [
+  { to: '/', label: 'Today', icon: 'dashboard' },
+  { to: '/run-log', label: 'Run Log', icon: 'report' },
+  { to: '/checklist', label: 'Daily Checklist', icon: 'validation' },
   { to: '/schedule', label: 'Schedule', icon: 'schedule' },
-  { to: '/validation', label: 'Validation', icon: 'validation', group: 'Governance' },
-  { to: '/exports', label: 'Exports', icon: 'export' },
-  { to: '/backups', label: 'Backups', icon: 'backup' },
-  { to: '/audit', label: 'Audit log', icon: 'audit' },
-  { to: '/trash', label: 'Trash', icon: 'trash' },
-  { to: '/settings', label: 'Settings', icon: 'settings' },
+  { to: '/device-map', label: 'Device Map', icon: 'config' },
+  { to: '/devices', label: 'Device Tracker', icon: 'device' },
+  { to: '/help', label: 'How to use', icon: 'info' },
 ];
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { member, signOut } = useAuth();
   const { settings } = useSettings();
-  const reports = useRows<DailyReport>('daily_reports', { orderBy: 'report_date', limit: 5 });
-  const problems = useRows<Problem>('problems', { eq: { status: 'open' }, orderBy: 'reported_on' });
   const today = todayInTz(settings.tz);
-  const todays = reports.data?.find((r) => r.report_date === today);
-  const badges: Record<string, string> = {
-    '/reports': todays ? (todays.status === 'submitted' ? '✓' : 'draft') : 'todo',
-    '/problems': problems.data?.length ? String(problems.data.length) : '',
-  };
+  const todays = useRows<RunLogEntry>('run_log', { eq: { event_date: today }, select: 'id' });
+  const badges: Record<string, string> = { '/run-log': todays.data ? String(todays.data.length) : '' };
   const location = useLocation();
-  const isActive = (to: string) => (to === '/' ? location.pathname === '/' : location.pathname.startsWith(to) || (to === '/problems' && location.pathname.startsWith('/decisions')));
+  const isActive = (to: string) => (to === '/' ? location.pathname === '/' : location.pathname.startsWith(to));
 
   return (
     <nav aria-label="Modules" className="flex h-full flex-col gap-6 px-4 py-6">
@@ -50,7 +36,6 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       <div className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
         {NAV.map((n) => (
           <div key={n.to}>
-            {n.group && <div className="eyebrow mb-1 mt-4 px-2.5 text-[11px]">{n.group}</div>}
             <NavLink
               to={n.to}
               onClick={onNavigate}
@@ -82,8 +67,6 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 export function AppLayout() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
-  const navigate = useNavigate();
-  const [q, setQ] = useState('');
   useEffect(() => setOpen(false), [location.pathname]);
 
   return (
@@ -113,20 +96,11 @@ export function AppLayout() {
             <LogoMark size={28} />
             <Wordmark className="text-base" />
           </div>
-          <form
-            role="search"
-            className="relative ml-auto w-full max-w-xs"
-            onSubmit={(e) => {
-              e.preventDefault();
-              navigate(`/search?q=${encodeURIComponent(q)}`);
-            }}
-          >
-            <label htmlFor="global-search" className="sr-only">
-              Search records
-            </label>
-            <Icon name="search" size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
-            <input id="global-search" type="search" className="inp h-10 min-h-0 pl-10" placeholder="Search runs, devices, hashes…" value={q} onChange={(e) => setQ(e.target.value)} />
-          </form>
+          <div className="ml-auto">
+            <LinkButton to="/run-log?new=1" variant="primary" icon="plus" size="sm">
+              Log event
+            </LinkButton>
+          </div>
         </header>
         <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-5 md:px-8 md:py-7">
           <Outlet />
