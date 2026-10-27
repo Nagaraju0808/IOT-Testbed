@@ -34,9 +34,9 @@ export function PageHeader({
             ))}
           </nav>
         )}
-        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-        <h1 className="mt-1 font-display text-2xl font-bold tracking-tight md:text-[28px]">{title}</h1>
-        {children && <div className="mt-1 text-sm text-ink-3">{children}</div>}
+        <h1 className="text-[22px] font-semibold tracking-[-0.01em] md:text-[26px]">{title}</h1>
+        {eyebrow && <p className="mt-1 text-sm text-ink-3">{eyebrow}</p>}
+        {children && <div className="mt-1 max-w-3xl text-sm text-muted">{children}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -44,12 +44,12 @@ export function PageHeader({
 }
 
 export function Card({ title, actions, children, className = '', tone }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; tone?: 'warning' }) {
-  const toneCls = tone === 'warning' ? 'border-[#4A3A1E] bg-[#241D14]' : 'border-line bg-card';
+  const toneCls = tone === 'warning' ? 'bg-[#1d1a15]' : '';
   return (
-    <section className={`flex min-w-0 flex-col gap-3.5 rounded-2xl border p-4 md:p-5 ${toneCls} ${className}`}>
+    <section className={`card flex min-w-0 flex-col gap-3.5 p-4 md:p-6 ${toneCls} ${className}`}>
       {(title || actions) && (
         <div className="flex items-center gap-3">
-          {title && <h2 className="flex-1 font-display text-[17px] font-semibold">{title}</h2>}
+          {title && <h2 className="flex-1 text-base font-semibold">{title}</h2>}
           {actions}
         </div>
       )}
@@ -70,7 +70,7 @@ export function FilterBar({ children }: { children: ReactNode }) {
 /** Key/value grid for detail pages. */
 export function DetailGrid({ items }: { items: { label: string; value: ReactNode; wide?: boolean }[] }) {
   return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+    <dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((it) => (
         <div key={it.label} className={`min-w-0 ${it.wide ? 'sm:col-span-2 lg:col-span-3' : ''}`}>
           <dt className="lbl">{it.label}</dt>
@@ -91,9 +91,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { valu
           role="tab"
           aria-selected={value === t.value}
           onClick={() => onChange(t.value)}
-          className={`-mb-px whitespace-nowrap border-b-2 px-3.5 py-2.5 text-sm font-semibold ${
-            value === t.value ? 'border-accent text-accent' : 'border-transparent text-ink-3 hover:text-ink'
-          }`}
+          className={`mx-3 -mb-px whitespace-nowrap py-2.5 text-sm first:ml-0 ${value === t.value ? 'sel text-ink' : 'text-muted hover:text-ink'}`}
         >
           {t.label}
           {t.count !== undefined && <span className="ml-1.5 font-mono text-xs text-muted">{t.count}</span>}

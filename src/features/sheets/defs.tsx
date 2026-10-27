@@ -9,6 +9,7 @@ import type { ResourceDef } from '@/features/resources/types';
 import type { ChecklistEntry, Device, DeviceMapEntry, RunLogEntry } from '@/types/db';
 import { formatDate, isoToLocalInput } from '@/utils/time';
 import { ALEXA_QUERIES, CHECKS } from './data';
+import { CodeContext, SlotContext } from './context';
 
 /** YYYY-MM-DD -> DD-MM-YYYY (the sheets' date format). */
 export const sheetDate = (d: string | null | undefined) => (d ? d.split('-').reverse().join('-') : '');
@@ -26,7 +27,7 @@ export const deviceDef: ResourceDef<Device> = {
   eyebrow: 'IoT DDoS Testbed — Device Tracker',
   orderBy: 'serial_no',
   ascending: true,
-  describe: (d) => `${d.serial_no ?? ''} · ${d.name}${d.make_model ? ` · ${d.make_model}` : ''}`,
+  describe: (d) => d.name,
   search: (d) => [d.serial_no, d.category, d.name, d.make_model, d.role, d.firmware_version, d.ip_identifier, d.mac_identifier, d.notes].join(' '),
   filters: [
     { name: 'recorded_status', label: 'Status', options: () => DEVICE_STATUS },
@@ -45,7 +46,7 @@ export const deviceDef: ResourceDef<Device> = {
     { name: 'notes', label: 'Notes', type: 'textarea', rows: 2 },
   ],
   columns: () => [
-    { key: 'sno', header: 'S.No', render: (d) => <Mono className="text-muted">{d.serial_no ?? '—'}</Mono>, sortValue: (d) => d.serial_no, hideOnMobile: true },
+    { key: 'sno', header: 'S.No', className: 'text-right', render: (d) => <Mono className="text-muted">{d.serial_no ?? '—'}</Mono>, sortValue: (d) => d.serial_no, hideOnMobile: true },
     { key: 'cat', header: 'Category', render: (d) => d.category, sortValue: (d) => d.category },
     {
       key: 'name',
@@ -54,16 +55,16 @@ export const deviceDef: ResourceDef<Device> = {
       render: (d) => (
         <span className="flex flex-col">
           <span className="font-medium">{d.name}</span>
-          <span className="text-xs text-muted">{d.make_model}</span>
+          <span className="text-[13px] text-muted">{d.make_model}</span>
         </span>
       ),
       sortValue: (d) => d.name.toLowerCase(),
     },
-    { key: 'qty', header: 'Qty', render: (d) => d.quantity, sortValue: (d) => d.quantity },
+    { key: 'qty', header: 'Qty', className: 'text-right', render: (d) => <Mono>{d.quantity}</Mono>, sortValue: (d) => d.quantity },
     { key: 'role', header: 'Role in testbed', render: (d) => d.role ?? '—', sortValue: (d) => d.role ?? '' },
     { key: 'fw', header: 'Firmware', render: (d) => <Mono className="break-all">{d.firmware_version ?? '—'}</Mono>, hideOnMobile: true },
-    { key: 'ip', header: 'IP last4', render: (d) => <Mono>{d.ip_identifier ?? '—'}</Mono> },
-    { key: 'mac', header: 'MAC last4', render: (d) => <Mono>{d.mac_identifier ?? '—'}</Mono> },
+    { key: 'ip', header: 'IP last4', className: 'text-right', render: (d) => <Mono>{d.ip_identifier ?? '—'}</Mono> },
+    { key: 'mac', header: 'MAC last4', className: 'text-right', render: (d) => <Mono>{d.mac_identifier ?? '—'}</Mono> },
     { key: 'status', header: 'Status', render: (d) => <StatusBadge value={d.recorded_status} />, sortValue: (d) => d.recorded_status },
     { key: 'notes', header: 'Notes', render: (d) => <span className="line-clamp-2 text-ink-3">{d.notes ?? ''}</span>, hideOnMobile: true },
   ],
@@ -94,6 +95,7 @@ export const deviceMapDef: ResourceDef<DeviceMapEntry> = {
   orderBy: 'created_at',
   ascending: true,
   describe: (d) => `${d.code} · ${d.device}`,
+  aside: (d) => <CodeContext row={d} />,
   search: (d) => [d.code, d.device, d.ip, d.mac, d.role, d.firmware, d.notes].join(' '),
   filters: [{ name: 'role', label: 'Role', options: (lk) => [...new Set(lk.deviceMap.map((d) => d.role).filter(Boolean) as string[])].sort().map((r) => ({ value: r, label: r })) }],
   fields: [
@@ -124,11 +126,11 @@ export const deviceMapDef: ResourceDef<DeviceMapEntry> = {
   },
   columns: () => [
     { key: 'device', header: 'Device', primary: true, render: (d) => <span className="font-medium">{d.device}</span>, sortValue: (d) => d.device },
-    { key: 'code', header: 'Code', render: (d) => <Badge tone="accent">{d.code}</Badge>, sortValue: (d) => d.code },
-    { key: 'ip', header: 'IP', render: (d) => <Mono>{d.ip ?? ''}</Mono> },
+    { key: 'code', header: 'Code', render: (d) => <span className="font-mono text-[13px] font-medium">{d.code}</span>, sortValue: (d) => d.code },
+    { key: 'ip', header: 'IP', className: 'text-right', render: (d) => <Mono>{d.ip ?? '—'}</Mono> },
     { key: 'mac', header: 'MAC', render: (d) => <Mono className="text-muted">{d.mac ?? ''}</Mono>, hideOnMobile: true },
     { key: 'role', header: 'Role', render: (d) => (d.role === 'EXCLUDED' ? <Badge tone="danger">EXCLUDED</Badge> : d.role ?? ''), sortValue: (d) => d.role ?? '' },
-    { key: 'fw', header: 'Firmware', render: (d) => <Mono>{d.firmware ?? ''}</Mono>, hideOnMobile: true },
+    { key: 'fw', header: 'Firmware', className: 'text-right', render: (d) => <Mono>{d.firmware ?? '—'}</Mono>, hideOnMobile: true },
     { key: 'notes', header: 'Notes', render: (d) => <span className="line-clamp-2 text-ink-3">{d.notes ?? ''}</span>, hideOnMobile: true },
   ],
   csv: () => [
@@ -162,6 +164,7 @@ export const runLogDef: ResourceDef<RunLogEntry> = {
   dateField: 'event_date',
   memberField: 'operator_id',
   describe: (r) => `${r.code} · ${r.device_code} · ${r.action}`,
+  aside: (r) => <SlotContext row={r} />,
   search: (r) => [r.device_code, r.device_name, r.action, r.method, r.notes].join(' '),
   filters: [
     { name: 'device_code', label: 'Device', options: (lk) => lk.deviceMap.map((d) => ({ value: d.code, label: `${d.code} — ${d.device}` })) },
@@ -189,7 +192,7 @@ export const runLogDef: ResourceDef<RunLogEntry> = {
   validate: (v): Record<string, string> => (v.end_time && v.start_time && String(v.end_time) < String(v.start_time) ? { end_time: 'End time cannot be before the start time.' } : {}),
   columns: (lk) => [
     { key: 'id', header: 'Event ID', render: (r) => <Mono className="text-muted">{r.code}</Mono>, sortValue: (r) => r.code },
-    { key: 'date', header: 'Date', render: (r) => formatDate(r.event_date), sortValue: (r) => r.event_date },
+    { key: 'date', header: 'Date', render: (r) => <Mono className="whitespace-nowrap">{r.event_date}</Mono>, sortValue: (r) => r.event_date },
     { key: 'start', header: 'Start', render: (r) => <Mono>{r.start_time.slice(0, 8)}</Mono>, sortValue: (r) => `${r.event_date} ${r.start_time}` },
     { key: 'end', header: 'End', render: (r) => <Mono>{r.end_time?.slice(0, 8) ?? ''}</Mono> },
     {
@@ -199,14 +202,14 @@ export const runLogDef: ResourceDef<RunLogEntry> = {
       render: (r) => (
         <span className="flex flex-col">
           <span>
-            <Badge tone="accent">{r.device_code}</Badge> <span className="font-medium">{r.action}</span>
+            <span className="mr-2 font-mono text-[13px] font-medium">{r.device_code}</span><span>{r.action}</span>
           </span>
           <span className="text-xs text-muted">{r.device_name}</span>
         </span>
       ),
       sortValue: (r) => r.device_code,
     },
-    { key: 'method', header: 'Method', render: (r) => r.method ?? '', hideOnMobile: true },
+    { key: 'method', header: 'Method', render: (r) => <span className="whitespace-nowrap">{r.method ?? ''}</span>, hideOnMobile: true },
     { key: 'scripted', header: 'Scripted?', render: (r) => (r.scripted === null ? '' : r.scripted ? 'Yes' : <Badge tone="amber">No</Badge>) },
     { key: 'q', header: 'Query #', render: (r) => (r.alexa_query_no ? <span title={queryLabel(r.alexa_query_no)}>#{r.alexa_query_no}</span> : ''), hideOnMobile: true },
     { key: 'op', header: 'Operator', render: (r) => lk.memberName(r.operator_id), hideOnMobile: true },
@@ -263,7 +266,7 @@ export function checklistDef(rowsPerDay: Map<string, number>): ResourceDef<Check
     ),
     columns: () => [
       { key: 'day', header: 'Day', render: (c) => c.day_no ?? '—', sortValue: (c) => c.day_no },
-      { key: 'date', header: 'Date', primary: true, render: (c) => <span className="font-medium">{formatDate(c.check_date)}</span>, sortValue: (c) => c.check_date },
+      { key: 'date', header: 'Date', primary: true, render: (c) => <Mono className="whitespace-nowrap font-medium">{c.check_date}</Mono>, sortValue: (c) => c.check_date },
       {
         key: 'done',
         header: 'Checks done',
@@ -282,7 +285,7 @@ export function checklistDef(rowsPerDay: Map<string, number>): ResourceDef<Check
         },
       },
       { key: 'unknown', header: 'Unknown device?', render: (c) => (c.unknown_device === 'yes' ? <Badge tone="danger">Yes</Badge> : c.unknown_device === 'no' ? 'No' : '') },
-      { key: 'rows', header: 'Run log rows', render: (c) => rowsFor(c), sortValue: (c) => rowsFor(c) },
+      { key: 'rows', header: 'Run log rows', className: 'text-right', render: (c) => <Mono>{rowsFor(c)}</Mono>, sortValue: (c) => rowsFor(c) },
       { key: 'notes', header: 'Issues / notes', render: (c) => <span className="line-clamp-2 text-ink-3">{c.issues_notes ?? ''}</span>, hideOnMobile: true },
     ],
     csv: () => [

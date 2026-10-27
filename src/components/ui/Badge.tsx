@@ -2,19 +2,20 @@ import type { ReactNode } from 'react';
 
 export type Tone = 'accent' | 'violet' | 'amber' | 'danger' | 'blue' | 'lime' | 'neutral';
 
+/* pale tint with ink of the same hue; colour only where it means good, bad or attention */
 const tones: Record<Tone, string> = {
-  accent: 'bg-accent/12 text-accent',
-  violet: 'bg-violet/15 text-violet-soft',
-  amber: 'bg-amber/15 text-amber',
-  danger: 'bg-danger/15 text-danger',
-  blue: 'bg-blue/15 text-blue-soft',
-  lime: 'bg-lime/15 text-lime-soft',
-  neutral: 'bg-line text-ink-3',
+  accent: 'bg-[#1b2828] text-[#5fc39c]',
+  violet: 'bg-[#212023] text-[#bdbdc0]',
+  amber: 'bg-[#2a2416] text-warning',
+  danger: 'bg-[#2c1a20] text-negative',
+  blue: 'bg-[#212023] text-[#bdbdc0]',
+  lime: 'bg-[#1b2828] text-[#5fc39c]',
+  neutral: 'bg-[#212023] text-[#bdbdc0]',
 };
 
 export function Badge({ tone = 'neutral', children, title, className = '' }: { tone?: Tone; children: ReactNode; title?: string; className?: string }) {
   return (
-    <span title={title} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-[3px] text-xs font-semibold ${tones[tone]} ${className}`}>
+    <span title={title} className={`inline-flex flex-none items-center gap-1 whitespace-nowrap rounded px-2 py-[2px] text-xs font-medium ${tones[tone]} ${className}`}>
       {children}
     </span>
   );
@@ -35,8 +36,8 @@ const STATUS: Record<string, [string, Tone]> = {
   recorded: ['Recorded (unverified)', 'amber'],
   mismatch: ['Mismatch', 'danger'],
   not_applicable: ['N/A', 'neutral'],
-  online: ['Online (recorded)', 'accent'],
-  offline: ['Offline (recorded)', 'danger'],
+  online: ['Online', 'accent'],
+  offline: ['Offline', 'danger'],
   unknown: ['Unknown', 'neutral'],
   maintenance: ['Maintenance', 'amber'],
   retired: ['Retired', 'neutral'],

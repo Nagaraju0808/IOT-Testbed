@@ -16,3 +16,4 @@ supabase/.temp/
 Thumbs.db
 .claude/
 .env.admin
+.taste-skill/

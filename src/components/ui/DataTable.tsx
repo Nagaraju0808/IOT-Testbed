@@ -71,10 +71,10 @@ export function DataTable<T>({
                   key={c.key}
                   scope="col"
                   aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
-                  className={`whitespace-nowrap px-3 py-2.5 text-left font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted ${c.className ?? ''}`}
+                  className={`whitespace-nowrap px-3 py-2.5 text-left text-xs font-normal text-muted ${c.className ?? ''}`}
                 >
                   {c.sortValue ? (
-                    <button type="button" onClick={() => toggle(c.key)} className="inline-flex items-center gap-1 uppercase hover:text-ink">
+                    <button type="button" onClick={() => toggle(c.key)} className={`inline-flex items-center gap-1 hover:text-ink ${sort?.key === c.key ? 'sel text-ink' : ''}`}>
                       {c.header}
                       {sort?.key === c.key && <span aria-hidden="true">{sort.dir === 'asc' ? '↑' : '↓'}</span>}
                     </button>
@@ -92,10 +92,10 @@ export function DataTable<T>({
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 onKeyDown={onRowClick ? (e) => (e.key === 'Enter' ? onRowClick(row) : undefined) : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
-                className={`border-t border-[#26242B] ${onRowClick ? 'cursor-pointer hover:bg-hover focus-visible:bg-hover' : ''}`}
+                className={`h-[42px] border-t border-rule ${onRowClick ? 'cursor-pointer hover:bg-hover focus-visible:bg-hover' : ''}`}
               >
                 {columns.map((c) => (
-                  <td key={c.key} className={`px-3 py-2.5 align-middle ${c.className ?? ''}`}>
+                  <td key={c.key} className={`px-3 py-2 align-middle text-[13px] ${c.className ?? ''}`}>
                     {c.render(row)}
                   </td>
                 ))}
@@ -114,7 +114,7 @@ export function DataTable<T>({
               tabIndex={onRowClick ? 0 : undefined}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               onKeyDown={onRowClick ? (e) => (e.key === 'Enter' ? onRowClick(row) : undefined) : undefined}
-              className={`flex flex-col gap-2 rounded-xl border border-line bg-panel p-3.5 ${onRowClick ? 'cursor-pointer active:bg-hover' : ''}`}
+              className={`flex flex-col gap-2 rounded-md bg-card p-3.5 ${onRowClick ? 'cursor-pointer active:bg-hover' : ''}`}
             >
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1 break-words font-medium">{primary.render(row)}</div>
@@ -125,7 +125,7 @@ export function DataTable<T>({
                   .filter((c) => c !== primary && !c.hideOnMobile)
                   .map((c) => (
                     <div key={c.key} className="min-w-0">
-                      <dt className="font-mono text-[10px] uppercase tracking-wider text-muted">{c.header}</dt>
+                      <dt className="text-xs text-muted">{c.header}</dt>
                       <dd className="min-w-0 break-words text-ink-2">{c.render(row)}</dd>
                     </div>
                   ))}

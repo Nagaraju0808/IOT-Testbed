@@ -14,6 +14,7 @@ import type { Session } from '@supabase/supabase-js';
 import { getConfigError, setRememberMe, supabase } from '@/lib/supabase';
 import type { TeamMember } from '@/types/db';
 import { friendlyError } from '@/services/errors';
+import { PREVIEW, previewMember } from '@/lib/preview';
 
 export type AuthStatus = 'loading' | 'config_error' | 'signed_out' | 'unauthorized' | 'ready' | 'error';
 
@@ -34,6 +35,21 @@ interface AuthState {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  if (PREVIEW) return <PreviewAuth>{children}</PreviewAuth>;
+  return <RealAuthProvider>{children}</RealAuthProvider>;
+}
+
+/** Local preview only: a signed-in member without Supabase (see lib/preview.ts). */
+function PreviewAuth({ children }: { children: ReactNode }) {
+  const noop = async () => null;
+  const value: AuthState = {
+    status: 'ready', session: null, member: previewMember() as unknown as TeamMember, error: null, sessionExpired: false, passwordRecovery: false,
+    signIn: noop, signOut: async () => {}, sendPasswordReset: noop, updatePassword: noop, retry: () => {},
+  };
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+function RealAuthProvider({ children }: { children: ReactNode }) {
   const configError = getConfigError();
   const [status, setStatus] = useState<AuthStatus>(configError ? 'config_error' : 'loading');
   const [session, setSession] = useState<Session | null>(null);

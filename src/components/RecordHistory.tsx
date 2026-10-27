@@ -4,7 +4,7 @@ import type { AuditEvent, DeviceChange } from '@/types/db';
 import type { Lookups } from '@/hooks/useLookups';
 import { formatDateTime } from '@/utils/time';
 import { Badge, type Tone } from './ui/Badge';
-import { EmptyState, ErrorState, LoadingBlock } from './ui/States';
+import { ErrorState, LoadingBlock } from './ui/States';
 
 const ACTION_TONE: Record<string, Tone> = { create: 'accent', update: 'blue', delete: 'danger', restore: 'lime' };
 const ACTION_LABEL: Record<string, string> = { create: 'Created', update: 'Edited', delete: 'Removed', restore: 'Restored' };
@@ -37,13 +37,13 @@ export function RecordHistory({ table, id, lk }: { table: string; id: string; lk
   const { audit, deviceChanges } = q.data!;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-1 flex-col gap-6">
       {table === 'devices' && deviceChanges.length > 0 && (
         <section>
-          <h3 className="mb-3 font-display text-[15px] font-semibold">Firmware, IP, MAC, role and status changes</h3>
+          <h3 className="mb-3 text-sm font-medium text-ink-3">Firmware, IP, MAC, role and status changes</h3>
           <ol className="flex flex-col gap-2">
             {deviceChanges.map((c) => (
-              <li key={c.id} className="rounded-xl border border-line bg-panel p-3 text-sm">
+              <li key={c.id} className="rounded-md bg-hover p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="violet">{c.field.replace(/_/g, ' ')}</Badge>
                   <span className="font-mono text-[13px] text-ink-3">{show(c.old_value)}</span>
@@ -60,9 +60,9 @@ export function RecordHistory({ table, id, lk }: { table: string; id: string; lk
       )}
 
       <section>
-        <h3 className="mb-3 font-display text-[15px] font-semibold">All changes</h3>
+        {table === 'devices' && deviceChanges.length > 0 && <h3 className="mb-3 text-sm font-medium text-ink-3">All changes</h3>}
         {audit.length === 0 ? (
-          <EmptyState icon="audit" title="No history yet" />
+          <p className="text-sm text-muted">No changes recorded yet.</p>
         ) : (
           <ol className="relative flex flex-col gap-3 border-l border-line pl-4">
             {audit.map((e) => {
@@ -94,6 +94,9 @@ export function RecordHistory({ table, id, lk }: { table: string; id: string; lk
           </ol>
         )}
       </section>
+      <p className="mt-auto text-xs text-muted">
+        <span className="font-mono">{audit.length}</span> change{audit.length === 1 ? '' : 's'} recorded
+      </p>
     </div>
   );
 }

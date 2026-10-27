@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { RecordHistory } from '@/components/RecordHistory';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, Dialog } from '@/components/ui/Dialog';
-import { DetailGrid, PageHeader, Tabs } from '@/components/ui/Layout';
+import { DetailGrid, PageHeader } from '@/components/ui/Layout';
 import { EmptyState, ErrorState, LoadingBlock, Notice } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { useRefreshAll } from '@/hooks/useData';
@@ -14,8 +14,6 @@ import { formatDateTime } from '@/utils/time';
 import { displayValue } from './display';
 import { ResourceForm } from './ResourceForm';
 import type { ResourceDef, Values } from './types';
-
-type Tab = 'details' | 'history';
 
 export function RecordMetaLine({ row, lk }: { row: Values; lk: Lookups }) {
   return (
@@ -33,7 +31,6 @@ export function ResourceDetailPage<T extends { id: string; code: string }>({ def
   const navigate = useNavigate();
   const toast = useToast();
   const refresh = useRefreshAll();
-  const [tab, setTab] = useState<Tab>('details');
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const q = useQuery({ queryKey: [def.table, 'one', id], queryFn: () => getRow<T>(def.table, id) });
@@ -52,7 +49,7 @@ export function ResourceDetailPage<T extends { id: string; code: string }>({ def
   const removed = Boolean(values.deleted_at);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <PageHeader
         crumbs={[{ label: def.title, to: def.path }, { label: row.code }]}
         title={<span className="break-words">{def.describe(row, lk)}</span>}
@@ -87,7 +84,6 @@ export function ResourceDetailPage<T extends { id: string; code: string }>({ def
           )
         }
       >
-        <span className="font-mono text-[13px] text-muted">{row.code}</span>
         <RecordMetaLine row={values} lk={lk} />
       </PageHeader>
 
@@ -98,24 +94,23 @@ export function ResourceDetailPage<T extends { id: string; code: string }>({ def
         </Notice>
       )}
 
-      <Tabs<Tab>
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { value: 'details', label: 'Details' },
-          { value: 'history', label: 'History' },
-        ]}
-      />
-
-      <section className="card p-4 md:p-5">
-        {tab === 'details' && (
+      {/* the record, then its history directly under it */}
+      <div className="flex flex-col gap-6">
+        <section className="card p-4 md:p-6" aria-labelledby="details-h">
+          <h2 id="details-h" className="mb-5 text-base font-semibold">Details</h2>
           <div className="flex flex-col gap-6">
             <DetailGrid items={def.fields.map((f) => ({ label: f.label, wide: f.wide || f.type === 'textarea', value: displayValue(f, values[f.name], lk, values) }))} />
             {def.overviewExtra?.(row, lk)}
           </div>
-        )}
-        {tab === 'history' && <RecordHistory table={def.table} id={row.id} lk={lk} />}
-      </section>
+        </section>
+        <div className={def.aside ? 'grid gap-6 lg:grid-cols-2' : ''}>
+          <section className="card flex flex-col p-4 md:p-6" aria-labelledby="history-h">
+            <h2 id="history-h" className="mb-5 text-base font-semibold">History</h2>
+            <RecordHistory table={def.table} id={row.id} lk={lk} />
+          </section>
+          {def.aside?.(row, lk)}
+        </div>
+      </div>
 
       <Dialog open={editing} onClose={() => setEditing(false)} title={`Edit ${row.code}`} wide>
         {editing && <ResourceForm def={def} lk={lk} original={row} onCancel={() => setEditing(false)} onSaved={() => setEditing(false)} />}

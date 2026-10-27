@@ -46,7 +46,8 @@ describe('time helpers', () => {
 
 describe('sheet reference data', () => {
   it('matches the spreadsheet lists', () => {
-    expect(ACTIONS).toHaveLength(20);
+    expect(ACTIONS).toHaveLength(22);
+    expect(ACTIONS).toContain('Music play (app)');
     expect(ACTIONS).toContain('Correction');
     expect(ALEXA_QUERIES).toHaveLength(12);
     expect(WEEKLY_SCHEDULE.every((r) => r.days.length === 7)).toBe(true);
@@ -62,8 +63,9 @@ describe('sheet reference data', () => {
   it('returns the schedule slots for a given weekday', () => {
     expect(weekdayIndex('2026-10-21')).toBe(2); // Wednesday
     const wed = slotsFor('2026-10-21');
-    expect(wed[0]).toEqual({ time: '08:00', task: 'Lights ON' });
-    expect(wed.find((s) => s.time === '11:30')?.task).toContain('SMOKE TEST');
+    expect(wed[0]).toEqual({ time: '09:00', task: 'Lights ON' });
+    expect(wed.find((s) => s.time === '11:00')?.task).toContain('SMOKE TEST');
+    expect(slotsFor('2026-10-24').map((s) => s.time)).toEqual(['10:00', '10:45', '11:15', '12:15', '17:00–09:00']); // Saturday: 4 app activities
     expect(slotsFor('2026-10-25').map((s) => s.task)).toEqual(['IDLE (all day)']); // Sunday
   });
 

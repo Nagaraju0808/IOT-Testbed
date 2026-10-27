@@ -38,20 +38,20 @@ export function Dialog({
         e.preventDefault();
         onClose();
       }}
-      className={`m-auto w-[calc(100%-24px)] ${wide ? 'max-w-4xl' : 'max-w-xl'} max-h-[calc(100dvh-24px)] overflow-hidden rounded-2xl border border-line-strong bg-card p-0 text-ink backdrop:bg-black/60`}
+      className={`m-auto w-[calc(100%-24px)] ${wide ? 'max-w-4xl' : 'max-w-xl'} max-h-[calc(100dvh-24px)] overflow-hidden rounded-md bg-card p-0 text-ink shadow-[0_12px_28px_rgba(0,0,0,.45)] backdrop:bg-black/60`}
       aria-labelledby="dialog-title"
     >
       <div className="flex max-h-[calc(100dvh-24px)] flex-col">
-        <div className="flex items-center gap-3 border-b border-line px-5 py-4">
-          <h2 id="dialog-title" className="flex-1 font-display text-lg font-semibold">
+        <div className="flex items-center gap-3 border-b border-line px-6 py-4">
+          <h2 id="dialog-title" className="flex-1 text-lg font-semibold">
             {title}
           </h2>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Close">
             <Icon name="close" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
+        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-3">{footer}</div>}
       </div>
     </dialog>
   );

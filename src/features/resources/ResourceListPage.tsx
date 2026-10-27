@@ -4,9 +4,9 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DataTable } from '@/components/ui/DataTable';
 import { Dialog } from '@/components/ui/Dialog';
-import { Checkbox, SelectField, TextField } from '@/components/ui/Field';
+import { Checkbox } from '@/components/ui/Field';
 import { Icon } from '@/components/ui/Icon';
-import { FilterBar, PageHeader } from '@/components/ui/Layout';
+import { PageHeader } from '@/components/ui/Layout';
 import { EmptyState, ErrorState, LoadingBlock } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { useRows } from '@/hooks/useData';
@@ -54,7 +54,7 @@ export function applyFilters<T extends { id: string; code: string }>(def: Resour
  * download in the same column order as the spreadsheet. `?new=1` opens the
  * add dialog; other query parameters prefill it.
  */
-export function ResourceListPage<T extends { id: string; code: string }>({ def, above }: { def: ResourceDef<T>; above?: (rows: T[], lk: Lookups) => ReactNode }) {
+export function ResourceListPage<T extends { id: string; code: string }>({ def, above, below }: { def: ResourceDef<T>; above?: (rows: T[], lk: Lookups) => ReactNode; below?: ReactNode }) {
   const lk = useLookups();
   const toast = useToast();
   const navigate = useNavigate();
@@ -96,7 +96,7 @@ export function ResourceListPage<T extends { id: string; code: string }>({ def, 
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <PageHeader
         eyebrow={def.eyebrow}
         title={def.title}
@@ -116,46 +116,57 @@ export function ResourceListPage<T extends { id: string; code: string }>({ def, 
 
       {above && q.data && above(q.data, lk)}
 
-      <FilterBar>
-        <div className="relative col-span-2 sm:w-72">
-          <Icon name="search" size={16} className="pointer-events-none absolute left-3.5 top-[37px] text-muted" />
-          <TextField label="Search" type="search" className="pl-10" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
-        </div>
+      {/* one compact row of filters (32px controls); labels are read by screen readers */}
+      <div role="group" aria-label="Filters" className="flex flex-wrap items-center gap-2">
+        <label className="relative w-full sm:w-64">
+          <span className="sr-only">Search</span>
+          <Icon name="search" size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <input type="search" placeholder="Search" className="inp h-8 min-h-0 py-0 pl-8 text-[13px]" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+        </label>
         {def.dateField && (
-          <>
-            <TextField wrapClass="sm:w-40" label="From" type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
-            <TextField wrapClass="sm:w-40" label="To" type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
-          </>
+          <span className="flex items-center gap-1.5 text-[13px] text-muted">
+            <label className="flex items-center gap-1.5">
+              From
+              <input type="date" className="inp h-8 min-h-0 w-[148px] py-0 text-[13px]" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
+            </label>
+            <label className="flex items-center gap-1.5">
+              to
+              <input type="date" className="inp h-8 min-h-0 w-[148px] py-0 text-[13px]" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
+            </label>
+          </span>
         )}
         {def.memberField && (
-          <SelectField
-            wrapClass="sm:w-44"
-            label="Operator"
-            placeholder="Everyone"
-            options={lk.members.map((m) => ({ value: m.user_id, label: m.display_name }))}
-            value={filters.member}
-            onChange={(e) => setFilters({ ...filters, member: e.target.value })}
-          />
+          <label>
+            <span className="sr-only">Operator</span>
+            <select className="inp h-8 min-h-0 w-auto py-0 text-[13px]" value={filters.member} onChange={(e) => setFilters({ ...filters, member: e.target.value })}>
+              <option value="">Every operator</option>
+              {lk.members.map((m) => (
+                <option key={m.user_id} value={m.user_id}>
+                  {m.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
-        {(def.filters ?? []).map((f) => (
-          <SelectField
-            key={f.name}
-            wrapClass="sm:w-48"
-            label={f.label}
-            placeholder="All"
-            options={f.options(lk)}
-            value={filters.extra[f.name] ?? ''}
-            onChange={(e) => setFilters({ ...filters, extra: { ...filters.extra, [f.name]: e.target.value } })}
-          />
+        {(def.filters ?? []).map((fl) => (
+          <label key={fl.name}>
+            <span className="sr-only">{fl.label}</span>
+            <select className="inp h-8 min-h-0 w-auto max-w-[220px] py-0 text-[13px]" value={filters.extra[fl.name] ?? ''} onChange={(e) => setFilters({ ...filters, extra: { ...filters.extra, [fl.name]: e.target.value } })}>
+              <option value="">{fl.label}: all</option>
+              {fl.options(lk).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
         ))}
         {anyFilter && (
-          <div className="flex items-end">
-            <Button variant="subtle" onClick={() => setFilters({ q: '', from: '', to: '', member: '', extra: {} })}>
-              Clear filters
-            </Button>
-          </div>
+          <Button size="sm" variant="subtle" onClick={() => setFilters({ q: '', from: '', to: '', member: '', extra: {} })}>
+            Clear filters
+          </Button>
         )}
-      </FilterBar>
+      </div>
 
       <section className="card p-2 md:p-3" aria-label={def.title}>
         {q.isLoading || lk.isLoading ? (
@@ -193,6 +204,8 @@ export function ResourceListPage<T extends { id: string; code: string }>({ def, 
           </>
         )}
       </section>
+
+      {below}
 
       <Dialog open={creating} onClose={closeCreate} title={`Add ${def.singular.toLowerCase()}`} wide>
         {creating && !lk.isLoading && (

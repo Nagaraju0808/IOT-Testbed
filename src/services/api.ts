@@ -4,6 +4,7 @@
  */
 import { supabase } from '@/lib/supabase';
 import { friendlyError } from './errors';
+import { PREVIEW, previewGet, previewList, previewSave } from '@/lib/preview';
 
 export class ApiError extends Error {
   constructor(public original: unknown) {
@@ -35,6 +36,7 @@ const PAGE = 1000;
 
 /** Fetch all rows of a table (paged), filtered on the server. */
 export async function listRows<T>(table: string, opts: ListOptions = {}): Promise<T[]> {
+  if (PREVIEW) return previewList<T>(table, opts);
   const rows: T[] = [];
   for (let from = 0; ; from += PAGE) {
     let q = supabase().from(table).select(opts.select ?? '*');
@@ -55,6 +57,7 @@ export async function listRows<T>(table: string, opts: ListOptions = {}): Promis
 
 /** Tables without soft-delete columns (link/history/config tables). */
 export async function listPlain<T>(table: string, opts: Omit<ListOptions, 'includeDeleted' | 'onlyDeleted'> = {}): Promise<T[]> {
+  if (PREVIEW) return previewList<T>(table, opts, false);
   const rows: T[] = [];
   for (let from = 0; ; from += PAGE) {
     let q = supabase().from(table).select(opts.select ?? '*');
@@ -72,6 +75,7 @@ export async function listPlain<T>(table: string, opts: Omit<ListOptions, 'inclu
 }
 
 export async function getRow<T>(table: string, id: string): Promise<T | null> {
+  if (PREVIEW) return previewGet<T>(table, id);
   return check(await supabase().from(table).select('*').eq('id', id).maybeSingle()) as T | null;
 }
 
@@ -85,6 +89,7 @@ export interface LinkSpec {
  * database transaction (see save_record in supabase/migrations).
  */
 export async function saveRecord<T>(table: string, id: string | null, values: Record<string, unknown>, links: LinkSpec[] = []): Promise<T> {
+  if (PREVIEW) return previewSave<T>(table, id, values);
   return check(await supabase().rpc('save_record', { p_table: table, p_id: id, p_values: values, p_links: links })) as T;
 }
 
@@ -96,15 +101,18 @@ export async function updateRow<T>(table: string, match: Record<string, string>,
 
 /** Move to Trash (soft delete). */
 export async function softDelete(table: string, id: string, reason: string): Promise<void> {
+  if (PREVIEW) return void previewSave(table, id, { deleted_at: new Date().toISOString(), delete_reason: reason || null });
   check(await supabase().from(table).update({ deleted_at: new Date().toISOString(), delete_reason: reason || null }).eq('id', id).select('id'));
 }
 
 /** Restore from Trash. Fails (with a clear message) if it would duplicate a unique value. */
 export async function restoreRow(table: string, id: string): Promise<void> {
+  if (PREVIEW) return void previewSave(table, id, { deleted_at: null });
   check(await supabase().from(table).update({ deleted_at: null }).eq('id', id).select('id'));
 }
 
 export async function logEvent(action: 'export' | 'validation_run' | 'backup', table: string, details: Record<string, unknown>) {
+  if (PREVIEW) return;
   check(await supabase().rpc('log_event', { p_action: action, p_table: table, p_details: details }));
 }
 

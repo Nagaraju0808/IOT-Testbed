@@ -31,6 +31,7 @@ Restore instead of permanent deletion.
 npm install
 cp .env.example .env.local      # VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
 npm run dev                      # http://localhost:5173
+npm run dev:preview              # http://localhost:5174 — sample data, no sign-in (local only, never in the build)
 npm test                         # database + unit tests (no Supabase project needed)
 npm run build
 ```

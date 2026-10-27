@@ -7,31 +7,17 @@ import { useAuth } from '@/hooks/useAuth';
 
 function Brand() {
   return (
-    <div className="relative hidden flex-1 flex-col justify-between overflow-hidden border-r border-line bg-panel p-12 lg:flex">
+    <div className="hidden flex-1 flex-col justify-between border-r border-line p-12 lg:flex">
       <div className="flex items-center gap-3">
-        <LogoMark size={36} />
-        <Wordmark className="text-xl" />
+        <LogoMark size={32} />
+        <Wordmark className="text-lg" />
       </div>
-      <div className="flex flex-col items-start gap-6">
-        <svg width="180" height="180" viewBox="0 0 220 220" role="img" aria-label="testbed/log logo">
-          <circle cx="110" cy="110" r="104" fill="none" stroke="#3A3741" strokeWidth="1.5" strokeDasharray="3 7" />
-          <circle cx="110" cy="110" r="82" fill="none" stroke="#2EE6C8" strokeOpacity=".35" strokeWidth="1.5" />
-          <rect x="50" y="50" width="120" height="120" rx="32" fill="#2EE6C8" />
-          <path d="M68 112h20l12-34 18 64 12-30h22" fill="none" stroke="#04201B" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="110" cy="6" r="6" fill="#FFB547" />
-          <circle cx="200" cy="152" r="6" fill="#9B8CFF" />
-          <circle cx="22" cy="160" r="6" fill="#5AB0FF" />
-        </svg>
-        <div className="eyebrow">IoT DDoS testbed · lab record</div>
-        <h1 className="font-display text-5xl font-bold leading-[1.05] tracking-tight">
-          Every packet,
-          <br />
-          accounted for.
-        </h1>
-        <p className="max-w-md text-[15px] text-ink-3">Daily reports, captures, attack runs and clock checks for the IoT DDoS testbed — in one log that reviewers can trust.</p>
+      <div className="flex max-w-lg flex-col gap-4">
+        <h1 className="text-[32px] font-semibold leading-tight">The IoT DDoS testbed's run log</h1>
+        <p className="text-[15px] text-ink-3">The benign activity schedule, the run log, the daily checklist and the device tracker — the team's two spreadsheets, kept with a history of every change.</p>
       </div>
       <div className="flex items-center gap-2 text-[13px] text-muted">
-        <Icon name="lock" size={14} /> Private workspace · three authorised members
+        <Icon name="lock" size={14} /> Private workspace for the GCET IoT lab team
       </div>
     </div>
   );
@@ -87,18 +73,18 @@ export function LoginPage() {
     <Shell>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <div>
-          <h2 className="font-display text-3xl font-bold">{resetMode ? 'Reset password' : 'Sign in'}</h2>
+          <h2 className="text-[22px] font-semibold">{resetMode ? 'Reset password' : 'Sign in'}</h2>
           <p className="mt-1 text-sm text-ink-3">{resetMode ? 'We will email a reset link if the address belongs to a team account.' : 'Use the account your lab admin created for you.'}</p>
         </div>
         {sessionExpired && !resetMode && <Notice tone="warning" title="Session ended">Your session expired or you were signed out. Please sign in again.</Notice>}
         {error && <Notice tone="error">{error}</Notice>}
         {resetSent && <Notice tone="success">If that address has an account, a reset link is on its way.</Notice>}
-        <TextField label="Email" type="email" autoComplete="username" placeholder="name@college.edu" value={email} onChange={(e) => setEmail(e.target.value)} className="h-12" />
+        <TextField label="Email" type="email" autoComplete="username" placeholder="name@college.edu" value={email} onChange={(e) => setEmail(e.target.value)} />
         {!resetMode && (
-          <TextField label="Password" type="password" autoComplete="current-password" placeholder="••••••••••" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12" />
+          <TextField label="Password" type="password" autoComplete="current-password" placeholder="••••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
         )}
         {!resetMode && <Checkbox label="Keep me signed in on this device" checked={remember} onChange={setRemember} help="Leave unticked on shared lab computers." />}
-        <Button type="submit" variant="primary" loading={busy} className="h-12 text-[15px]">
+        <Button type="submit" variant="primary" loading={busy}>
           {resetMode ? 'Send reset link' : 'Sign in'} <Icon name="arrowRight" size={18} strokeWidth={2.2} />
         </Button>
         <button type="button" className="self-start text-[13px] text-accent hover:underline" onClick={() => { setResetMode(!resetMode); setError(null); setResetSent(false); }}>
@@ -132,7 +118,7 @@ export function ResetPasswordPage() {
           else setDone(true);
         }}
       >
-        <h2 className="font-display text-3xl font-bold">Choose a new password</h2>
+        <h2 className="text-[22px] font-semibold">Choose a new password</h2>
         {error && <Notice tone="error">{error}</Notice>}
         {done ? (
           <Notice tone="success">
@@ -156,7 +142,7 @@ export function StatusScreen({ title, children, action }: { title: string; child
   return (
     <Shell>
       <div className="flex flex-col gap-4">
-        <h2 className="font-display text-2xl font-bold">{title}</h2>
+        <h2 className="text-[22px] font-semibold">{title}</h2>
         <div className="text-sm text-ink-2">{children}</div>
         {action}
       </div>

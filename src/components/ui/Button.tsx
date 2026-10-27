@@ -6,14 +6,14 @@ type Variant = 'primary' | 'ghost' | 'danger' | 'subtle';
 type Size = 'sm' | 'md';
 
 const base =
-  'inline-flex items-center justify-center gap-2 rounded-xl font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-colors active:translate-y-px disabled:cursor-not-allowed disabled:text-muted';
 const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-accent-ink hover:bg-accent-soft',
-  ghost: 'border border-line-strong text-ink-2 hover:bg-hover',
-  danger: 'border border-coral/50 text-coral hover:bg-coral/10',
+  primary: 'bg-ink text-[#131217] hover:bg-[#dedee0]',
+  ghost: 'border border-line-strong text-ink hover:bg-hover',
+  danger: 'border border-line-strong text-negative hover:bg-hover',
   subtle: 'text-ink-2 hover:bg-hover',
 };
-const sizes: Record<Size, string> = { sm: 'h-8 px-3 text-[13px]', md: 'h-[42px] px-4 text-sm' };
+const sizes: Record<Size, string> = { sm: 'h-8 px-3.5 text-[13px]', md: 'h-9 px-4 text-sm' };
 
 export function buttonClass(variant: Variant = 'ghost', size: Size = 'md', extra = '') {
   return `${base} ${variants[variant]} ${sizes[size]} ${extra}`;

@@ -70,6 +70,8 @@ export interface ResourceDef<T extends { id: string; code: string }> {
   describe: (row: T, lk: Lookups) => string;
   /** extra validation (field -> message). The database validates again. */
   validate?: (v: Values, lk: Lookups, original: T | null) => Record<string, string>;
+  /** context panel shown beside the History card */
+  aside?: (row: T, lk: Lookups) => ReactNode;
   /** extra overview content */
   overviewExtra?: (row: T, lk: Lookups) => ReactNode;
   /** CSV column order/headers matching the spreadsheet */
