@@ -140,7 +140,7 @@ export function nextAlexaQueries(lastLogged: number | null, count = 2): number[]
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-/** Seed of the activity_schedule table (see the 0010 migration). */
+/** A weekday / Saturday pattern of activities, used only to generate the preview's sample schedule and in tests. */
 export const SCHEDULE_SEED: [day: 'weekday' | 'saturday', time: string, key: string, description: string, devices: string, method: string][] = [
   ['weekday', '09:00', 'LIGHTS_ON', 'Lights ON', 'LIGHTS', 'physical_switch'],
   ['weekday', '09:15', 'PLUG', 'Toggle Tapo plug, then Wipro plug (app)', 'TAPO,WIPRO', 'app_mobile_data'],
@@ -198,7 +198,7 @@ export const SCHEDULE_NOTE =
 
 /** Activity codes used in the schedule. */
 export const SCHEDULE_CODES: [string, string][] = [
-  ['DAILY SCHEDULE', 'From 13 to 27 Nov every day has its own times, order and number of activities (workbook "14-Day Run 13–27 Nov", seed 20261113). The weekly template applies only to dates without their own schedule.'],
+  ['DAILY SCHEDULE', 'From 13 to 27 Nov every day has its own times, order and number of activities (workbook "14-Day Run 13–27 Nov", seed 20261113).'],
   ['ALL ACTIVITY', 'Weekdays 09:00–17:00 only. Never two activities at the same time: the spacing keeps each event separate in the data.'],
   ['DOOR_MOTION', 'Open and close DOOR1 and DOOR2 fully, then walk past the ESP32-03 PIR once.'],
   ['DIST', 'Place and remove an object ~30 cm in front of the HC-SR04 (ESP32-02) for ~10 s.'],

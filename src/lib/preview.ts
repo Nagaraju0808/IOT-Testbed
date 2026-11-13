@@ -65,22 +65,27 @@ const DEVICES: [number, string, string, string, number, string, string, string, 
   [24, 'Board', 'Single-board computer', 'Raspberry Pi 4 Model B', 1, 'Infrastructure (hub + broker)', 'a869839256', '200', 'F947'],
 ];
 
-const SCHEDULE: Row[] = SCHEDULE_SEED.map(([day_type, time, activity_key, description, devices, method], i) => ({
-  ...meta(`f0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `SCH-${String(i + 1).padStart(3, '0')}`),
-  day_type, run_date: null, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method,
-  notes: description.includes('smoke') ? 'Wednesday: also press the test button on SMOKE1 and SMOKE2 once each.' : null,
-  sort_order: i, active: true, effective_from: '2026-10-01',
-}));
+const dayTypeOfDate = (date: string) => {
+  const wd = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+  return wd === 6 ? 'sunday' : wd === 5 ? 'saturday' : 'weekday';
+};
+
+/** A dated sample schedule for the 15 preview run days, from the weekday / Saturday pattern. */
+const SCHEDULE: Row[] = Array.from({ length: 15 }, (_, d) => addDays(todayInTz(TZ), d - 2)).flatMap((date) =>
+  SCHEDULE_SEED.filter(([day_type]) => day_type === dayTypeOfDate(date)).map(([day_type, time, activity_key, description, devices, method], i) => ({
+    ...meta(`f0000000-0000-4000-8000-${date.replace(/-/g, '')}${String(i + 1).padStart(4, '0')}`, `SCH-${date.slice(5).replace('-', '')}${String(i + 1).padStart(2, '0')}`),
+    day_type, run_date: date, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method,
+    notes: null, sort_order: i, active: true, effective_from: date,
+  })),
+);
 
 const deviceName = (codes: string[]) => codes.map((c) => MAP.find((m) => m[0] === c)?.[1] ?? c).join(' + ');
 const fmt = (s: number) => [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((v) => String(v).padStart(2, '0')).join(':');
 
 /** Logged rows for the schedule of one date, with realistic second offsets; `skip` = slots left unlogged. */
 function eventsForDate(date: string, untilHm: string, q: { n: number }, skip: Set<string>): Row[] {
-  const wd = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
-  const type = wd === 6 ? 'sunday' : wd === 5 ? 'saturday' : 'weekday';
   const out: Row[] = [];
-  for (const s of SCHEDULE.filter((x) => x.day_type === type)) {
+  for (const s of SCHEDULE.filter((x) => x.run_date === date)) {
     const time = String(s.planned_time).slice(0, 5);
     if (time > untilHm || skip.has(`${date} ${time}`)) continue;
     const [h, m] = time.split(':').map(Number);

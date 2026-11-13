@@ -10,7 +10,7 @@ import { useLookups } from '@/hooks/useLookups';
 import { ResourceDetailPage } from '@/features/resources/ResourceDetailPage';
 import { ResourceForm } from '@/features/resources/ResourceForm';
 import { ResourceListPage } from '@/features/resources/ResourceListPage';
-import type { ActivitySchedule, ChecklistEntry, DayType, Device, RunLogEntry } from '@/types/db';
+import type { ActivitySchedule, ChecklistEntry, Device, RunLogEntry } from '@/types/db';
 import { formatDate, todayInTz, tzLabel } from '@/utils/time';
 import {
   ACTIVITY_DURATION_MIN, ALEXA_NOTE, ALEXA_QUERIES, CHECKLIST_COMMANDS, CHECKS, HOW_TO_USE, ONE_ROW_PER_DEVICE, SCHEDULE_CODES, SCHEDULE_NOTE, SMOKE_TEST_KEY, WEEKDAYS,
@@ -19,7 +19,7 @@ import {
 import { CHECK_KEYS, checklistDef, checksDone, deviceDef, deviceMapDef, methodLabel, nowHms, runLogDef, scheduleDef } from './defs';
 import { lastQueryNo, NoteDialog, slotDevices, slotQueryNo, UnscriptedDialog, useLogActions } from './logging';
 import { activityWarnings, RunStartForm, runDayLabel } from './run';
-import { dayTypeOf, minutesOf, nextSlot, runDates, runDay, runProgress, scheduleFor, slotsFor, type Slot } from './today';
+import { dayTypeOf, minutesOf, nextSlot, runDates, runDay, runProgress, slotsFor, type Slot } from './today';
 
 export { ProgressPage } from './run';
 export { CapturesPage } from './captures';
@@ -107,7 +107,7 @@ const STATE_LABEL: Record<Slot['state'], string> = { logged: 'Logged', partial: 
 function SlotRow({ slot, isNext, date, log, onNote, lastQuery }: { slot: Slot; isNext: boolean; date: string; log: ReturnType<typeof useLogActions>; onNote: (r: RunLogEntry) => void; lastQuery: number | null }) {
   const s = slot.schedule;
   const timed = ACTIVITY_DURATION_MIN[s.activity_key];
-  // old weekly template only: the Wednesday doors slot also carries the smoke test
+  // a doors slot whose text names the smoke test on a Wednesday also offers it
   const smoke = s.activity_key !== SMOKE_TEST_KEY && weekdayIndex(date) === 2 && s.description.toLowerCase().includes('smoke test');
   const n = slot.rows.length;
   const part =
@@ -361,19 +361,12 @@ export function TodayPage() {
 
 /* --------------------------------------------------------------- Schedule */
 
-const DAY_SECTIONS: { type: DayType; title: string; empty: string }[] = [
-  { type: 'weekday', title: 'Weekday · Monday to Friday', empty: 'No weekday template activities.' },
-  { type: 'saturday', title: 'Saturday', empty: 'No Saturday activities.' },
-  { type: 'sunday', title: 'Sunday', empty: 'Idle all day: no activities.' },
-];
-
 export function SchedulePage() {
   const lk = useLookups();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
   const today = todayInTz(lk.tz);
-  const todayType = dayTypeOf(today);
-  // the run's dates, plus any other date that has its own rows
+  // the run's dates, plus any other date that has activities
   const runDays = useMemo(() => {
     const dates = new Set([...runDates(lk.run), ...lk.schedule.filter((s) => s.run_date && !s.deleted_at).map((s) => s.run_date as string)]);
     return [...dates].sort();
@@ -381,13 +374,10 @@ export function SchedulePage() {
   const [picked, setPicked] = useState<string | null>(null);
   if (lk.isLoading) return <LoadingBlock />;
   const day = picked ?? (runDays.includes(today) ? today : runDays[0]);
-  const inForce = new Set(scheduleFor(today, lk.schedule).map((s) => s.id));
-  const byType = (t: DayType) =>
-    lk.schedule
-      .filter((s) => !s.deleted_at && !s.run_date && s.day_type === t)
-      .sort((a, b) => a.planned_time.localeCompare(b.planned_time) || a.sort_order - b.sort_order);
-  const dayRows = day ? scheduleFor(day, lk.schedule) : [];
-  const ownRows = day ? lk.schedule.some((s) => s.run_date === day && !s.deleted_at && s.active) : false;
+  // inactive rows are listed too (greyed), so they can be found and switched back on
+  const dayRows = day
+    ? lk.schedule.filter((s) => s.run_date === day && !s.deleted_at).sort((a, b) => a.planned_time.localeCompare(b.planned_time) || a.sort_order - b.sort_order)
+    : [];
 
   const row = (s: ActivitySchedule) => (
     <tr key={s.id} className={`cursor-pointer border-t border-rule hover:bg-hover ${s.active ? '' : 'text-muted'}`} onClick={() => navigate(`/schedule/${s.id}`)}>
@@ -401,7 +391,6 @@ export function SchedulePage() {
         </span>
         {s.notes && <span className="mt-0.5 block text-xs text-ink-3">{s.notes}</span>}
         {!s.active && <span className="mt-0.5 block text-xs">Not active</span>}
-        {s.active && s.day_type === todayType && !inForce.has(s.id) && <span className="mt-0.5 block text-xs text-warning">From {formatDate(s.effective_from)}</span>}
       </td>
       <td className="hidden py-2.5 pr-3 align-top font-mono text-[13px] font-medium md:table-cell">{s.activity_key}</td>
       <td className="hidden py-2.5 pr-3 align-top font-mono text-[13px] text-ink-3 md:table-cell">{s.device_codes.join(' ')}</td>
@@ -429,7 +418,6 @@ export function SchedulePage() {
             Day by day · {runDayLabel(lk.run, day).replace(/ of \d+$/, '')}
             <span className="ml-3 text-[13px] font-normal text-muted">
               {WEEKDAYS[weekdayIndex(day)]} {formatDate(day)} · {dayRows.length} activit{dayRows.length === 1 ? 'y' : 'ies'}
-              {!ownRows && dayRows.length > 0 ? ' (weekly template)' : ''}
             </span>
           </h2>
           <div role="tablist" aria-label="Day of the run" className="flex gap-1.5 overflow-x-auto px-3 pb-3">
@@ -470,43 +458,9 @@ export function SchedulePage() {
               <tbody>{dayRows.map(row)}</tbody>
             </table>
           )}
+          <p className="px-3 pt-2 text-xs text-muted">17:00–09:00 is idle every day.</p>
         </section>
       )}
-
-      <h2 className="-mb-2 text-base font-semibold">Weekly template</h2>
-      <p className="-mt-4 text-[13px] text-ink-3">Used only on dates that have no schedule of their own.</p>
-
-      {DAY_SECTIONS.map((d) => {
-        const list = byType(d.type);
-        return (
-          <section key={d.type} className="card p-2 md:p-4" aria-labelledby={`sch-${d.type}`}>
-            <h2 id={`sch-${d.type}`} className="flex items-baseline gap-3 px-3 pb-2 pt-1 text-base font-semibold">
-              <span className={d.type === todayType ? 'sel' : ''}>{d.title}</span>
-              <span className="text-[13px] font-normal text-muted">
-                {list.length} activit{list.length === 1 ? 'y' : 'ies'}
-                {d.type === todayType ? ' · today' : ''}
-              </span>
-            </h2>
-            {list.length === 0 ? (
-              <p className="px-3 pb-2 text-sm text-ink-3">{d.empty}</p>
-            ) : (
-              <table className="w-full border-collapse text-sm">
-                <thead className="sr-only md:not-sr-only">
-                  <tr className="text-left text-xs text-muted">
-                    <th className="py-2 pl-3 pr-3 font-normal">Time</th>
-                    <th className="py-2 pr-3 font-normal">What to do</th>
-                    <th className="hidden py-2 pr-3 font-normal md:table-cell">Activity</th>
-                    <th className="hidden py-2 pr-3 font-normal md:table-cell">Devices</th>
-                    <th className="hidden py-2 pr-3 font-normal lg:table-cell">Method</th>
-                  </tr>
-                </thead>
-                <tbody>{list.map(row)}</tbody>
-              </table>
-            )}
-            {d.type !== 'sunday' && <p className="px-3 pt-2 text-xs text-muted">17:00–09:00: idle.</p>}
-          </section>
-        );
-      })}
 
       <div className="flex flex-col gap-6">
         <Card title="Codes">

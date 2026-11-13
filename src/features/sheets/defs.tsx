@@ -152,11 +152,6 @@ export const deviceMapDef: ResourceDef<DeviceMapEntry> = {
 
 /* ------------------------------------------------------- Activity schedule */
 
-export const DAY_TYPES = [
-  { value: 'weekday', label: 'Weekday (Mon–Fri)' },
-  { value: 'saturday', label: 'Saturday' },
-  { value: 'sunday', label: 'Sunday' },
-];
 const ACTIVE = [
   { value: 'true', label: 'Active' },
   { value: 'false', label: 'Not active' },
@@ -176,8 +171,7 @@ export const scheduleDef: ResourceDef<ActivitySchedule> = {
   describe: (s) => scheduleLabel(s),
   search: (s) => [s.day_type, s.planned_time, s.activity_key, s.description, s.device_codes.join(' '), s.notes].join(' '),
   fields: [
-    { name: 'run_date', label: 'Date (one day only)', type: 'date', help: 'Set for a row of the day-by-day run schedule. Empty = weekly template row.' },
-    { name: 'day_type', label: 'Day type', type: 'select', required: true, options: DAY_TYPES, initial: () => 'weekday', help: 'For a dated row: the type of that date.' },
+    { name: 'run_date', label: 'Date', type: 'date', required: true, initial: (lk) => todayInTz(lk.tz) },
     { name: 'planned_time', label: 'Planned time', type: 'time', required: true },
     { name: 'activity_key', label: 'Activity key', type: 'text', required: true, mono: true, placeholder: 'PLUG, CAM, ALEXA…', help: 'Capital letters, digits and _. Events of the same key are counted together on the Progress page.' },
     { name: 'method', label: 'Method', type: 'select', required: true, options: SCHEDULE_METHODS },
@@ -185,7 +179,6 @@ export const scheduleDef: ResourceDef<ActivitySchedule> = {
     { name: 'device_codes', label: 'Devices', type: 'codes', required: true, wide: true, help: 'Codes from the Device map.' },
     { name: 'notes', label: 'Notes', type: 'textarea', rows: 2 },
     { name: 'active', label: 'Active', type: 'select', required: true, options: ACTIVE, initial: () => 'true' },
-    { name: 'effective_from', label: 'Effective from', type: 'date', required: true, initial: (lk) => todayInTz(lk.tz), help: 'The row applies from this date on.' },
     { name: 'sort_order', label: 'Sort order', type: 'integer', initial: () => 0 },
   ],
   validate: (v): Record<string, string> => (/^[A-Z0-9_]{1,32}$/.test(String(v.activity_key ?? '')) ? {} : { activity_key: 'Use capital letters, digits and _ (max 32).' }),
@@ -199,14 +192,12 @@ export const scheduleDef: ResourceDef<ActivitySchedule> = {
   csv: () => [
     { header: 'Code', value: (s) => s.code },
     { header: 'Date', value: (s) => s.run_date },
-    { header: 'Day', value: (s) => s.day_type },
     { header: 'Planned time', value: (s) => s.planned_time.slice(0, 5) },
     { header: 'Activity key', value: (s) => s.activity_key },
     { header: 'Description', value: (s) => s.description },
     { header: 'Devices', value: (s) => s.device_codes.join(' ') },
     { header: 'Method', value: (s) => s.method },
     { header: 'Active', value: (s) => (s.active ? 'yes' : 'no') },
-    { header: 'Effective from', value: (s) => s.effective_from },
     { header: 'Notes', value: (s) => s.notes },
   ],
 };

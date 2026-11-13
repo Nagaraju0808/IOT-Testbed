@@ -33,24 +33,11 @@ export function dayTypeOf(date: string): DayType {
   return i === 6 ? 'sunday' : i === 5 ? 'saturday' : 'weekday';
 }
 
-/**
- * Schedule rows in force on a date. Rows dated for that date (run_date) win:
- * when there are any, the weekly template is not used that day. Otherwise
- * the template rows of the date's day type that are effective on or before
- * it. When two rows share a planned time, the later effective_from wins.
- */
+/** Planned activities of a date: the active schedule rows dated for it, in time order. */
 export function scheduleFor(date: string, rows: ActivitySchedule[]): ActivitySchedule[] {
-  const type = dayTypeOf(date);
-  const live = rows.filter((r) => !r.deleted_at && r.active);
-  const dated = live.filter((r) => r.run_date === date);
-  const best = new Map<string, ActivitySchedule>();
-  for (const r of dated.length ? dated : live) {
-    if (!dated.length && (r.run_date || r.day_type !== type || r.effective_from > date)) continue;
-    const t = r.planned_time.slice(0, 5);
-    const cur = best.get(t);
-    if (!cur || r.effective_from > cur.effective_from) best.set(t, r);
-  }
-  return [...best.values()].sort((a, b) => a.planned_time.localeCompare(b.planned_time) || a.sort_order - b.sort_order);
+  return rows
+    .filter((r) => !r.deleted_at && r.active && r.run_date === date)
+    .sort((a, b) => a.planned_time.localeCompare(b.planned_time) || a.sort_order - b.sort_order);
 }
 
 /** Planned activities of a date with their logged rows and state at `nowHms` (use '24:00' for a past day). */

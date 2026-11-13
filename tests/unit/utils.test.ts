@@ -47,11 +47,15 @@ describe('time helpers', () => {
   });
 });
 
-const SCHEDULE: ActivitySchedule[] = SCHEDULE_SEED.map(([day_type, time, activity_key, description, devices, method], i) => ({
-  id: `s${i}`, code: `SCH-${i}`, created_at: '', created_by: null, updated_at: '', updated_by: null, deleted_at: null, deleted_by: null, delete_reason: null,
-  day_type, run_date: null, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method: method as ActivitySchedule['method'],
-  notes: null, sort_order: i, active: true, effective_from: '2026-10-01',
-}));
+/** The weekday / Saturday pattern laid out as a dated schedule for 13-30 Nov (Sundays empty). */
+const DATES = Array.from({ length: 18 }, (_, i) => `2026-11-${String(13 + i).padStart(2, '0')}`);
+const SCHEDULE: ActivitySchedule[] = DATES.flatMap((date) =>
+  SCHEDULE_SEED.filter(([day]) => day === dayTypeOf(date)).map(([day_type, time, activity_key, description, devices, method], i) => ({
+    id: `${date}-${i}`, code: `SCH-${date}-${i}`, created_at: '', created_by: null, updated_at: '', updated_by: null, deleted_at: null, deleted_by: null, delete_reason: null,
+    day_type, run_date: date, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method: method as ActivitySchedule['method'],
+    notes: null, sort_order: i, active: true, effective_from: date,
+  })),
+);
 
 let n = 0;
 function row(date: string, s: ActivitySchedule, time: string, extra: Partial<RunLogEntry> = {}): RunLogEntry {
@@ -62,7 +66,9 @@ function row(date: string, s: ActivitySchedule, time: string, extra: Partial<Run
     method: null, scripted: true, alexa_query_no: null, operator_id: 'u1', schedule_id: s.id, activity_key: s.activity_key, notes: null, ...extra,
   };
 }
-const at = (day: 'weekday' | 'saturday', time: string) => SCHEDULE.find((s) => s.day_type === day && s.planned_time.startsWith(time))!;
+/** The schedule row at `time` on a weekday (Mon 16 Nov) or a Saturday (21 Nov). */
+const at = (day: 'weekday' | 'saturday', time: string, date = day === 'weekday' ? '2026-11-16' : '2026-11-21') =>
+  SCHEDULE.find((s) => s.run_date === date && s.planned_time.startsWith(time))!;
 
 describe('sheet reference data', () => {
   it('matches the spreadsheet lists', () => {
@@ -102,13 +108,11 @@ describe('schedule for a day', () => {
     expect(scheduleFor('2026-11-22', SCHEDULE)).toEqual([]);
   });
 
-  it('applies a later version of a row from its effective date, and skips inactive rows', () => {
-    const changed = { ...at('saturday', '10:00'), id: 'v2', description: 'Camera 3 min', effective_from: '2026-11-21' };
-    const off = { ...at('saturday', '12:15'), id: 'off', active: false };
-    const rows = [...SCHEDULE.filter((s) => s.id !== at('saturday', '12:15').id), changed, off];
-    expect(scheduleFor('2026-11-14', rows).find((s) => s.planned_time === '10:00:00')?.description).toBe('Camera live view 5 min (app)');
-    expect(scheduleFor('2026-11-21', rows).find((s) => s.planned_time === '10:00:00')?.description).toBe('Camera 3 min');
-    expect(scheduleFor('2026-11-21', rows)).toHaveLength(3);
+  it('skips inactive and removed rows', () => {
+    const off = { ...at('saturday', '12:15'), active: false };
+    const gone = { ...at('saturday', '10:00'), deleted_at: '2026-11-20T10:00:00Z' };
+    const rows = [...SCHEDULE.filter((s) => s.id !== off.id && s.id !== gone.id), off, gone];
+    expect(scheduleFor('2026-11-21', rows).map((s) => s.planned_time.slice(0, 5))).toEqual(['10:45', '11:15']);
   });
 
   it('marks logged, missed after 15 minutes, due and the next activity', () => {
@@ -127,14 +131,9 @@ describe('schedule for a day', () => {
     expect(slotsFor(d, SCHEDULE, runLog, '09:30:00').find((s) => s.time === '09:15')!.state).toBe('due'); // exactly 15 min: not yet missed
   });
 
-  it('uses the rows dated for a day instead of the weekly template', () => {
-    const dated = (time: string, key: string, description: string, devices: string): ActivitySchedule => ({
-      ...at('weekday', '09:00'), id: `d-${time}`, run_date: '2026-11-16', planned_time: `${time}:00`, activity_key: key, description, device_codes: devices.split(','),
-    });
-    const rows = [...SCHEDULE, dated('09:10', 'T310', 'Hold the Tapo T310 in your hand for 1 minute', 'T310,HUB'), dated('09:00', 'LIGHTS_ON', 'Lights ON', 'LIGHTS')];
-    expect(scheduleFor('2026-11-16', rows).map((s) => s.planned_time.slice(0, 5))).toEqual(['09:00', '09:10']);
-    expect(scheduleFor('2026-11-17', rows)).toHaveLength(32); // no dated rows: template
-    expect(scheduleFor('2026-11-22', rows)).toEqual([]); // Sunday
+  it('uses only the rows dated for the day', () => {
+    expect(scheduleFor('2026-11-12', SCHEDULE)).toEqual([]); // before the schedule
+    expect(scheduleFor('2026-11-16', SCHEDULE).every((s) => s.run_date === '2026-11-16')).toBe(true);
   });
 
   it('reads the two Alexa queries a schedule row names', () => {
