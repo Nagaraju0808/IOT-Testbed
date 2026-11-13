@@ -4,7 +4,7 @@
  */
 import { supabase } from '@/lib/supabase';
 import { friendlyError } from './errors';
-import { PREVIEW, previewGet, previewList, previewSave } from '@/lib/preview';
+import { PREVIEW, previewGet, previewImportCaptures, previewList, previewSave, previewSetSetting } from '@/lib/preview';
 
 export class ApiError extends Error {
   constructor(public original: unknown) {
@@ -118,4 +118,17 @@ export async function logEvent(action: 'export' | 'validation_run' | 'backup', t
 
 export async function insertRows<T>(table: string, rows: Record<string, unknown>[]): Promise<T[]> {
   return check(await supabase().from(table).insert(rows).select()) as T[];
+}
+
+/** Change one app setting (value is stored as JSON). Audited by the database. */
+export async function updateSetting(key: string, value: unknown): Promise<void> {
+  if (PREVIEW) return void previewSetSetting(key, value);
+  const rows = check(await supabase().from('app_settings').update({ value }).eq('key', key).select('key')) as unknown[];
+  if (!rows.length) throw new ApiError(new Error(`Setting ${key} not found`));
+}
+
+/** Create or update one capture per file of correction_summary.csv, in one transaction. */
+export async function importCorrectionSummary(rows: Record<string, unknown>[], phase: string): Promise<{ created: number; updated: number }> {
+  if (PREVIEW) return previewImportCaptures(rows);
+  return check(await supabase().rpc('import_correction_summary', { p_rows: rows, p_phase: phase })) as { created: number; updated: number };
 }

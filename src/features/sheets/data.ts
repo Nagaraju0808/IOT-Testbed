@@ -1,8 +1,10 @@
 /**
  * Reference content copied from "Benign_Activity_Schedule_and_Run_Log.xlsx"
- * (tabs: How to use, Weekly schedule, Alexa queries, Lists, Daily checklist).
- * To change the schedule, the Alexa list or the drop-down choices, edit this
- * file and push — Vercel redeploys automatically.
+ * (tabs: How to use, Alexa queries, Lists, Daily checklist). The activity
+ * schedule itself lives in the database (activity_schedule) so it can only
+ * change with a reason; SCHEDULE_SEED mirrors its seed for preview and tests.
+ * To change the Alexa list or the drop-down choices, edit this file and
+ * push — Vercel redeploys automatically.
  */
 
 /** "Lists" tab, column A — choices for Run log › Action. */
@@ -27,12 +29,39 @@ export const ACTIONS = [
   'Device re-paired',
   'Network change',
   'Person in lab (unscripted)',
+  'Visitor in lab',
+  'Device touched by someone',
+  'Device reacted on its own',
+  'Wi-Fi change',
   'Correction',
   'Other',
 ];
 
+/** Actions offered for an unscripted event (scripted = false). */
+export const UNSCRIPTED_ACTIONS = [
+  'Power cut',
+  'Power restored',
+  'Reboot',
+  'Visitor in lab',
+  'Device touched by someone',
+  'Device reacted on its own',
+  'Firmware update',
+  'Wi-Fi change',
+  'Network change',
+  'Device re-paired',
+  'Other',
+];
+
 /** "Lists" tab, column B — choices for Run log › Method. */
-export const METHODS = ['App (mobile data)', 'Voice', 'Physical', 'Script (Pi)', 'Automatic', 'Other'];
+export const METHODS = ['In person', 'App (mobile data)', 'Voice', 'Physical', 'Script (Pi)', 'Automatic', 'Other'];
+
+/** Schedule method -> the Run log method written when the activity is logged. */
+export const SCHEDULE_METHODS: { value: string; label: string; runLog: string }[] = [
+  { value: 'in_person', label: 'In person', runLog: 'In person' },
+  { value: 'app_mobile_data', label: 'App on mobile data', runLog: 'App (mobile data)' },
+  { value: 'voice', label: 'Voice', runLog: 'Voice' },
+  { value: 'physical_switch', label: 'Physical switch', runLog: 'Physical' },
+];
 
 /** "Lists" tab, column D — values for the daily checklist checks. */
 export const CHECK_VALUES = [
@@ -41,17 +70,24 @@ export const CHECK_VALUES = [
   { value: 'issue', label: 'Issue' },
 ];
 
-/** "Daily checklist" tab columns (C–K). `kind` yesno = column I (Yes/No). */
+/**
+ * Daily checklist items, in the order they are done. `kind` check =
+ * Done / Not done / Issue, yesno = Yes / No.
+ */
 export const CHECKS: { key: string; label: string; kind: 'check' | 'yesno' }[] = [
-  { key: 'capture_running', label: 'Capture running (dumpcap)', kind: 'check' },
-  { key: 'drops_zero', label: 'Drops = 0 (all files)', kind: 'check' },
+  { key: 'monitor_wifi_off', label: 'Monitor Wi-Fi off during capture', kind: 'check' },
+  { key: 'capture_running', label: 'Capture window still running (dumpcap)', kind: 'check' },
+  { key: 'files_corrected', label: "Yesterday's files corrected, all PASS", kind: 'check' },
+  { key: 'drops_zero', label: 'Drops = 0 (capinfos, all files)', kind: 'check' },
   { key: 'chrony_am', label: 'Pi chronyc tracking saved (AM)', kind: 'check' },
   { key: 'chrony_pm', label: 'Pi chronyc tracking saved (PM)', kind: 'check' },
   { key: 'stripchart_saved', label: 'Monitor stripchart saved', kind: 'check' },
   { key: 'dnsmasq_saved', label: 'dnsmasq leases + log saved', kind: 'check' },
-  { key: 'unknown_device', label: 'Unknown device in .240–.250?', kind: 'yesno' },
   { key: 'telemetry_ok', label: 'Pi telemetry log OK', kind: 'check' },
   { key: 'backup_copied', label: 'Backup copied', kind: 'check' },
+  { key: 'rain_plate_dried', label: 'Rain plate dried', kind: 'check' },
+  { key: 'soil_pot_ok', label: 'Soil pot OK', kind: 'check' },
+  { key: 'unknown_device', label: 'Unknown device in .240–.250 (other than the HUB)?', kind: 'yesno' },
 ];
 
 /** "Daily checklist" tab, Commands section. */
@@ -59,7 +95,8 @@ export const CHECKLIST_COMMANDS = [
   'Pi:  chronyc tracking > ~/evidence/chrony_$(date +%F_%H%M).txt',
   'Pi:  cp /var/lib/misc/dnsmasq.leases ~/evidence/leases_$(date +%F).txt ; journalctl -u dnsmasq --since today > ~/evidence/dhcp_$(date +%F).txt',
   'Monitor:  w32tm /stripchart /computer:192.168.0.50 /samples:30 /period:10 /dataonly > C:\\captures\\evidence\\stripchart_<date>.txt',
-  'Monitor:  python correct_timestamps.py C:\\captures\\<today>*.pcapng --out C:\\captures\\corrected   (check every file says [OK])',
+  'Monitor:  python correct_timestamps.py C:\\captures\\<yesterday>*.pcapng --out C:\\captures\\corrected   (every file PASS? then upload correction_summary.csv on the Captures page)',
+  'Monitor:  capinfos C:\\captures\\<yesterday>*.pcapng   (dropped packets must be 0 for every file)',
 ];
 
 /** "Alexa queries" tab. */
@@ -86,76 +123,94 @@ export function nextAlexaQueries(lastLogged: number | null, count = 2): number[]
   return Array.from({ length: count }, (_, i) => ((start + i) % n) + 1);
 }
 
-/** "Weekly schedule" tab: rows of [time, Mon, Tue, Wed, Thu, Fri, Sat, Sun]. */
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-export const WEEKLY_SCHEDULE: { time: string; days: string[] }[] = [
-  { time: '09:00', days: ['Lights ON', 'Lights ON', 'Lights ON', 'Lights ON', 'Lights ON', '', 'IDLE (all day)'] },
-  { time: '09:15', days: ['PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', '', ''] },
-  { time: '09:30', days: ['DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION', '', ''] },
-  { time: '09:45', days: ['ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', '', ''] },
-  { time: '10:00', days: ['CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', ''] },
-  { time: '10:30', days: ['DIST', 'DIST', 'DIST', 'DIST', 'DIST', '', ''] },
-  { time: '10:45', days: ['PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', ''] },
-  { time: '11:00', days: ['DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION + SMOKE TEST', 'DOOR + MOTION', 'DOOR + MOTION', '', ''] },
-  { time: '11:15', days: ['ECHO-APP', 'ECHO-APP', 'ECHO-APP', 'ECHO-APP', 'ECHO-APP', 'ECHO-APP', ''] },
-  { time: '11:30', days: ['ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', '', ''] },
-  { time: '12:00', days: ['DOOR + MOTION + DIST', 'DOOR + MOTION + DIST', 'DOOR + MOTION + DIST', 'DOOR + MOTION + DIST', 'DOOR + MOTION + DIST', '', ''] },
-  { time: '12:15', days: ['PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', ''] },
-  { time: '13:00', days: ['CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', '', ''] },
-  { time: '13:30', days: ['ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', '', ''] },
-  { time: '13:45', days: ['PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', '', ''] },
-  { time: '14:00', days: ['DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION', '', ''] },
-  { time: '14:30', days: ['DIST', 'DIST', 'DIST', 'DIST', 'DIST', '', ''] },
-  { time: '14:45', days: ['ECHO-APP', 'ECHO-APP', 'ECHO-APP', 'ECHO-APP', 'ECHO-APP', '', ''] },
-  { time: '15:00', days: ['ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', '', ''] },
-  { time: '15:15', days: ['PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', 'PLUG (app)', '', ''] },
-  { time: '15:30', days: ['DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION', 'DOOR + MOTION', '', ''] },
-  { time: '15:45', days: ['CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', 'CAM 5 min (app)', '', ''] },
-  { time: '16:00', days: ['DIST', 'DIST', 'DIST', 'DIST', 'DIST', '', ''] },
-  { time: '16:30', days: ['ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', 'ALEXA ×2', '', ''] },
-  { time: '16:55', days: ['Lights OFF', 'Lights OFF', 'Lights OFF', 'Lights OFF', 'Lights OFF', '', ''] },
-  { time: '17:00–09:00', days: ['IDLE', 'IDLE', 'IDLE', 'IDLE', 'IDLE', 'IDLE', ''] },
-];
-export const SCHEDULE_NOTE = 'Repeat for both weeks. Times are targets — log the actual time in the Run log. Empty = idle (no interaction).';
 
-/** "Weekly schedule" tab, Codes section. */
+/** Seed of the activity_schedule table (see the 0010 migration). */
+export const SCHEDULE_SEED: [day: 'weekday' | 'saturday', time: string, key: string, description: string, devices: string, method: string][] = [
+  ['weekday', '09:00', 'LIGHTS_ON', 'Lights ON', 'LIGHTS', 'physical_switch'],
+  ['weekday', '09:15', 'PLUG', 'Toggle Tapo plug, then Wipro plug (app)', 'TAPO,WIPRO', 'app_mobile_data'],
+  ['weekday', '09:30', 'DOOR_MOTION', 'Open/close both doors fully + walk past PIR', 'DOOR1,DOOR2,ESP3', 'in_person'],
+  ['weekday', '09:45', 'ALEXA', '2 Alexa voice queries (next 2 from list)', 'ECHO', 'voice'],
+  ['weekday', '10:00', 'CAM', 'Camera live view 5 min (app)', 'CAM', 'app_mobile_data'],
+  ['weekday', '10:15', 'SOIL', 'Water the soil pot a little', 'ESP1', 'in_person'],
+  ['weekday', '10:30', 'DIST', 'Object ~30 cm in front of HC-SR04, 10 s', 'ESP2', 'in_person'],
+  ['weekday', '10:45', 'PLUG', 'Toggle Tapo plug, then Wipro plug (app)', 'TAPO,WIPRO', 'app_mobile_data'],
+  ['weekday', '11:00', 'DOOR_MOTION', 'Doors + PIR (Wednesday: also smoke test)', 'DOOR1,DOOR2,ESP3', 'in_person'],
+  ['weekday', '11:15', 'ECHO_APP', 'Play music 2 min from Alexa app, then stop', 'ECHO', 'app_mobile_data'],
+  ['weekday', '11:30', 'ALEXA', '2 Alexa voice queries', 'ECHO', 'voice'],
+  ['weekday', '11:45', 'T100', 'Walk past the Tapo T100 only', 'T100,HUB', 'in_person'],
+  ['weekday', '12:00', 'DOOR_MOTION_DIST', 'Doors + PIR + distance', 'DOOR1,DOOR2,ESP3,ESP2', 'in_person'],
+  ['weekday', '12:15', 'PLUG', 'Toggle Tapo plug, then Wipro plug (app)', 'TAPO,WIPRO', 'app_mobile_data'],
+  ['weekday', '12:30', 'TOUCH', 'Tap touch sensor 3 times, about 1 per second', 'ESP1', 'in_person'],
+  ['weekday', '13:00', 'CAM', 'Camera live view 5 min (app)', 'CAM', 'app_mobile_data'],
+  ['weekday', '13:15', 'T310', 'Hold Tapo T310 in hand for 1 minute', 'T310,HUB', 'in_person'],
+  ['weekday', '13:30', 'ALEXA', '2 Alexa voice queries', 'ECHO', 'voice'],
+  ['weekday', '13:45', 'PLUG', 'Toggle Tapo plug, then Wipro plug (app)', 'TAPO,WIPRO', 'app_mobile_data'],
+  ['weekday', '14:00', 'DOOR_MOTION', 'Doors + PIR', 'DOOR1,DOOR2,ESP3', 'in_person'],
+  ['weekday', '14:15', 'RAIN', 'Water drops on rain plate; dry it at 14:20', 'ESP1', 'in_person'],
+  ['weekday', '14:30', 'DIST', 'Distance sensor', 'ESP2', 'in_person'],
+  ['weekday', '14:45', 'ECHO_APP', 'Play music 2 min from Alexa app, then stop', 'ECHO', 'app_mobile_data'],
+  ['weekday', '15:00', 'ALEXA', '2 Alexa voice queries', 'ECHO', 'voice'],
+  ['weekday', '15:15', 'PLUG', 'Toggle Tapo plug, then Wipro plug (app)', 'TAPO,WIPRO', 'app_mobile_data'],
+  ['weekday', '15:30', 'DOOR_MOTION', 'Doors + PIR', 'DOOR1,DOOR2,ESP3', 'in_person'],
+  ['weekday', '15:45', 'CAM', 'Camera live view 5 min (app)', 'CAM', 'app_mobile_data'],
+  ['weekday', '16:00', 'DIST', 'Distance sensor', 'ESP2', 'in_person'],
+  ['weekday', '16:15', 'T100', 'Walk past the Tapo T100 only', 'T100,HUB', 'in_person'],
+  ['weekday', '16:30', 'ALEXA', '2 Alexa voice queries', 'ECHO', 'voice'],
+  ['weekday', '16:45', 'TOUCH', 'Tap touch sensor 3 times, about 1 per second', 'ESP1', 'in_person'],
+  ['weekday', '16:55', 'LIGHTS_OFF', 'Lights OFF', 'LIGHTS', 'physical_switch'],
+  ['saturday', '10:00', 'CAM', 'Camera live view 5 min (app)', 'CAM', 'app_mobile_data'],
+  ['saturday', '10:45', 'PLUG', 'Toggle Tapo plug, then Wipro plug (app)', 'TAPO,WIPRO', 'app_mobile_data'],
+  ['saturday', '11:15', 'ECHO_APP', 'Play music 2 min from Alexa app, then stop', 'ECHO', 'app_mobile_data'],
+  ['saturday', '12:15', 'PLUG', 'Toggle Tapo plug, then Wipro plug (app)', 'TAPO,WIPRO', 'app_mobile_data'],
+];
+
+/** Activities with a duration: the Today page offers "End now". Minutes. */
+export const ACTIVITY_DURATION_MIN: Record<string, number> = { CAM: 5, ECHO_APP: 2, T310: 1 };
+
+/** Run-log rows expected per slot (ALEXA = 2 queries, one row each). */
+export const ROWS_PER_SLOT: Record<string, number> = { ALEXA: 2 };
+
+/** Activity key of the Wednesday smoke test, logged from the 11:00 slot. It has no target. */
+export const SMOKE_TEST_KEY = 'SMOKE_TEST';
+export const SMOKE_TEST_DEVICES = ['SMOKE1', 'SMOKE2'];
+
+export const SCHEDULE_NOTE =
+  'Same schedule for both weeks. Times are targets — log the ACTUAL time (the Today page records it to the second). 17:00–09:00 is idle every day; Sunday is idle all day.';
+
+/** Activity codes used in the schedule. */
 export const SCHEDULE_CODES: [string, string][] = [
   ['ALL ACTIVITY', 'Weekdays 09:00–17:00 only. Never two activities at the same time: the 15-minute spacing keeps each event separate in the data.'],
-  ['DOOR', 'Open and close each door sensor once (DOOR1, DOOR2). One log row each.'],
-  ['MOTION', "Walk past the ESP32-03 PIR sensor once. Log with device ESP3, action 'Walk past (motion)'."],
+  ['DOOR_MOTION', 'Open and close DOOR1 and DOOR2 fully, then walk past the ESP32-03 PIR once.'],
   ['DIST', 'Place and remove an object ~30 cm in front of the HC-SR04 (ESP32-02) for ~10 s.'],
-  ['ALEXA ×2', "Speak 2 queries from the 'Alexa queries' sheet, in order. One log row per query (Query # column)."],
-  ['SMOKE TEST', 'Wednesday 11:00 only: press the test button on SMOKE1 and SMOKE2 once each.'],
-  ['Lights', 'Switch lab lights ON at 09:00 and OFF at 16:55, and log both (affects LDR readings).'],
-  ['APP activities', 'PLUG, CAM and ECHO-APP are done from a phone on MOBILE DATA (can be done in the lab), never on the testbed Wi-Fi.'],
-  ['PLUG (app)', 'In the Tapo app toggle the Tapo plug, then in the Wipro app toggle the Wipro plug. One log row per toggle. Plugs alternate ON/OFF each time.'],
-  ['CAM 5 min (app)', 'Open the Qubo app, live view for 5 minutes, close. Log start and end time in one row.'],
-  ['ECHO-APP', "In the Alexa app, play music on the Echo Pop for ~2 minutes, then stop it from the app. Log 'Music play (app)' and 'Music stop (app)'."],
-  ['IDLE', '17:00–09:00 every day, Saturday except the 4 app activities, and all of Sunday: no interaction. Log only unscripted events (power cut, reboot, visitor).'],
+  ['ALEXA', 'Speak 2 queries from the Alexa list, in order. One log row per query (Query # column).'],
+  ['SMOKE TEST', 'Wednesday 11:00 only: press the test button on SMOKE1 and SMOKE2 once each. Log it from the 11:00 row on the Today page.'],
+  ['LIGHTS', 'Lab lights ON at 09:00 and OFF at 16:55 (affects LDR readings).'],
+  ['APP activities', 'PLUG, CAM and ECHO_APP are done from a phone on MOBILE DATA (can be done in the lab), never on the testbed Wi-Fi.'],
+  ['PLUG', 'In the Tapo app toggle the Tapo plug, then in the Wipro app toggle the Wipro plug. Plugs alternate ON/OFF each time.'],
+  ['CAM', 'Open the Qubo app, live view for 5 minutes, close. Press End now when you close it.'],
+  ['ECHO_APP', 'In the Alexa app, play music on the Echo Pop for ~2 minutes, then stop it from the app. Press End now when it stops.'],
+  ['SOIL / RAIN / TOUCH', 'ESP32-01: water the soil pot a little; water drops on the rain plate (dry it at 14:20); tap the touch sensor 3 times.'],
+  ['T100 / T310', 'Tapo sensors via the H100 hub: walk past the T100 only; hold the T310 in your hand for 1 minute.'],
+  ['IDLE', '17:00–09:00 every day, Saturday apart from its 4 app activities, and all of Sunday: no interaction. Log only unscripted events (power cut, reboot, visitor).'],
 ];
 
 /** "How to use" tab (adapted to the website). */
 export const HOW_TO_USE: [string, string][] = [
   ['Purpose', 'Plan every benign activity in advance and record exactly when it happened. The run log is the ground truth for event labels in the dataset.'],
-  ['Times', 'Use 24-hour time (HH:MM:SS) from a phone with automatic network time ON. Record the time the action STARTS and ENDS.'],
-  ['Pages', 'Device map → which device is which. Schedule → what to do when, and which Alexa queries to read. Run log → one row per event. Daily checklist → evidence to save every day. Device tracker → the full hardware inventory.'],
-  ['Scripted events', 'Follow the Weekly schedule. Small delays are fine — always log the ACTUAL time, never the planned time.'],
-  ['Unscripted events', "Log everything else too: power cut, router/Pi reboot, device firmware update, someone touching a device, visitors, lights on/off, Wi-Fi password change. Set 'Scripted?' = No."],
-  ['Schedule rule', 'All activities on weekdays 09:00–17:00 only (Saturday: 4 short app activities 10:00–12:30; Sunday idle). App activities (plugs, camera, Echo music) always from a phone on MOBILE DATA.'],
+  ['Times', 'All times are India time (IST, Asia/Kolkata), 24-hour, with seconds. Use a phone with automatic network time ON.'],
+  ['Pages', 'Today → the day\'s activities with a Log it button for each. Progress → the 14-day run so far. Schedule → the planned activities. Run log → every event. Daily checklist → evidence to save every day. Captures → the hourly files and their timestamp correction. Device map / Device tracker → the hardware.'],
+  ['Scripted events', 'On the Today page press Log it when you START the activity: the time is recorded to the second. Press End now when a timed activity (camera, music, T310) ends. A slot with no log 15 minutes after its planned time shows as missed.'],
+  ['Unscripted events', 'Use Log unscripted event for everything else: power cut, router/Pi reboot, firmware update, someone touching a device, visitors, a device reacting on its own (e.g. camera motion upload), Wi-Fi changes. A note is required.'],
+  ['Schedule rule', 'All activities on weekdays 09:00–17:00 only (Saturday: 4 short app activities 10:00–12:30; Sunday idle). App activities (plugs, camera, Echo music) always from a phone on MOBILE DATA. The schedule can only be changed with a reason, and every change is kept.'],
   ['Idle periods', '17:00–09:00 every day, Saturday apart from its 4 app activities, and all of Sunday: NO interaction. Do not enter the lab area near the sensors if possible; if you must, log it.'],
   ['Camera', 'Point the camera at a fixed scene with no people. View it only from a phone on MOBILE DATA (not the testbed Wi-Fi).'],
-  ['Phones and laptops', 'No phone or laptop on the testbed Wi-Fi except registered lab devices. The monitor laptop is not used for browsing during capture.'],
-  ['Corrections', "Run-log rows can be edited; the website keeps every old value in the row's History tab. For a wrong event you can also add a new row with Action = 'Correction' and explain in Notes."],
+  ['Phones and laptops', 'No phone or laptop on the testbed Wi-Fi except registered lab devices. The monitor laptop Wi-Fi stays off during capture.'],
+  ['Corrections', "Run-log rows can be edited; the website keeps every old value in the row's History. For a wrong event you can also add a new row with Action = 'Correction' and explain in Notes."],
 ];
 
 /** Weekday column (0 = Mon … 6 = Sun) for a YYYY-MM-DD date. */
 export function weekdayIndex(date: string): number {
   const [y, m, d] = date.split('-').map(Number);
   return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
-}
-
-/** Schedule slots for one day (non-empty cells only). */
-export function slotsFor(date: string): { time: string; task: string }[] {
-  const i = weekdayIndex(date);
-  return WEEKLY_SCHEDULE.filter((r) => r.days[i]).map((r) => ({ time: r.time, task: r.days[i] }));
 }

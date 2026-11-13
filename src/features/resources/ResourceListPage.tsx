@@ -61,12 +61,13 @@ export function ResourceListPage<T extends { id: string; code: string }>({ def, 
   const [params, setParams] = useSearchParams();
   const [showRemoved, setShowRemoved] = useState(false);
   const q = useRows<T>(def.table, { orderBy: def.orderBy, ascending: def.ascending ?? false, includeDeleted: showRemoved });
-  const [filters, setFilters] = useState<ListFilters>({ q: '', from: '', to: '', member: '', extra: {} });
+  // ?from=YYYY-MM-DD&to=YYYY-MM-DD (links from the Progress page) start the list filtered
+  const [filters, setFilters] = useState<ListFilters>(() => ({ q: '', from: params.get('from') ?? '', to: params.get('to') ?? '', member: '', extra: {} }));
   const creating = params.get('new') === '1';
   const prefill = useMemo(() => {
     const p: Values = {};
     params.forEach((v, k) => {
-      if (k !== 'new') p[k] = v;
+      if (k !== 'new' && k !== 'from' && k !== 'to') p[k] = v;
     });
     return p;
   }, [params]);
@@ -103,7 +104,7 @@ export function ResourceListPage<T extends { id: string; code: string }>({ def, 
         actions={
           <>
             <Button icon="export" onClick={download} disabled={!rows.length}>
-              Download CSV
+              Export CSV
             </Button>
             <Button variant="primary" icon="plus" onClick={() => setParams({ new: '1' })}>
               Add {def.singular.toLowerCase()}

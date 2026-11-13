@@ -8,10 +8,10 @@
  * a "Preview data" notice while it is on.
  *
  * Sample data: the device codes are the team's real Device map; the run-log
- * rows follow the real weekly schedule but are invented (not real events).
+ * rows follow the real schedule but are invented (not real events).
  */
-import { slotsFor } from '@/features/sheets/data';
-import { todayInTz } from '@/utils/time';
+import { SCHEDULE_METHODS, SCHEDULE_SEED } from '@/features/sheets/data';
+import { addDays, todayInTz } from '@/utils/time';
 
 export const PREVIEW = import.meta.env.DEV && import.meta.env.MODE === 'demo';
 
@@ -40,7 +40,10 @@ const MAP: [string, string, string | null, string | null, string, string | null,
   ['SMOKE2', 'Rocktech smoke', '192.168.0.238', 'e4:ae:e4:b5:00:a1', 'Benign-only', null, null],
   ['TEMP', 'amiciSmart temperature', '192.168.0.104', '50:8b:b9:07:43:c9', 'EXCLUDED', null, 'Excluded 16-10-2026: did not connect reliably. Keep unplugged.'],
   ['P06', 'WiFi motion sensor P06', null, null, 'EXCLUDED', null, 'Excluded 16-10-2026: did not connect reliably. Keep unplugged.'],
-  ['ESP1', 'ESP32-01 (MQ, DHT11, LDR)', '192.168.0.51', '8c:94:df:90:26:60', 'DIY node', '1.3.1', null],
+  ['ESP1', 'ESP32-01 (soil, rain, touch)', '192.168.0.51', '8c:94:df:90:26:60', 'DIY node', '1.4.0', null],
+  ['HUB', 'TP-Link Tapo H100 hub', '192.168.0.246', null, 'Hub for T100 and T310', '1.7.10 Build 260725 Rel.042335', null],
+  ['T100', 'Tapo T100 motion sensor (via hub)', null, null, 'Sensor via Tapo hub', null, null],
+  ['T310', 'Tapo T310 temp/humidity sensor (via hub)', null, null, 'Sensor via Tapo hub', null, null],
   ['ESP2', 'ESP32-02 (HC-SR04, LDR)', '192.168.0.52', '8c:94:df:90:51:d0', 'DIY node', '1.3.1', null],
   ['ESP3', 'ESP32-03 (MQ, DHT11, PIR)', '192.168.0.53', '8c:94:df:68:f4:64', 'DIY node', '1.3.1', null],
   ['LIGHTS', 'Lab lights', null, null, 'Environment', null, 'Affects LDR readings'],
@@ -62,47 +65,74 @@ const DEVICES: [number, string, string, string, number, string, string, string, 
   [24, 'Board', 'Single-board computer', 'Raspberry Pi 4 Model B', 1, 'Infrastructure (hub + broker)', 'a869839256', '200', 'F947'],
 ];
 
-/** Run-log rows for one scheduled slot, with realistic second offsets. */
-function eventsForSlot(date: string, time: string, task: string, q: { n: number }, skip: Set<string>): Row[] {
-  if (skip.has(`${date} ${time}`)) return [];
-  const [h, m] = time.split(':').map(Number);
-  let t = h * 3600 + m * 60 + 20 + ((h * 7 + m) % 50);
+const SCHEDULE: Row[] = SCHEDULE_SEED.map(([day_type, time, activity_key, description, devices, method], i) => ({
+  ...meta(`f0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `SCH-${String(i + 1).padStart(3, '0')}`),
+  day_type, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method,
+  notes: description.includes('smoke') ? 'Wednesday: also press the test button on SMOKE1 and SMOKE2 once each.' : null,
+  sort_order: i, active: true, effective_from: '2026-10-01',
+}));
+
+const deviceName = (codes: string[]) => codes.map((c) => MAP.find((m) => m[0] === c)?.[1] ?? c).join(' + ');
+const fmt = (s: number) => [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((v) => String(v).padStart(2, '0')).join(':');
+
+/** Logged rows for the schedule of one date, with realistic second offsets; `skip` = slots left unlogged. */
+function eventsForDate(date: string, untilHm: string, q: { n: number }, skip: Set<string>): Row[] {
+  const wd = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const type = wd === 6 ? 'sunday' : wd === 5 ? 'saturday' : 'weekday';
   const out: Row[] = [];
-  const add = (device_code: string, action: string, method: string, dur = 0, alexa: number | null = null) => {
-    const fmt = (s: number) => [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((v) => String(v).padStart(2, '0')).join(':');
-    out.push({ event_date: date, start_time: fmt(t), end_time: dur ? fmt(t + dur) : fmt(t + 4), device_code, action, method, scripted: true, alexa_query_no: alexa, operator_id: h < 13 ? JAYASREE : NAGARAJU, notes: null });
-    t += dur + 35;
-  };
-  if (task.startsWith('Lights ON')) add('LIGHTS', 'Lights ON', 'Physical');
-  if (task.startsWith('Lights OFF')) add('LIGHTS', 'Lights OFF', 'Physical');
-  if (task.startsWith('PLUG')) { const on = h % 2 === 0; add('TAPO', on ? 'Plug ON' : 'Plug OFF', 'App (mobile data)'); add('WIPRO', on ? 'Plug ON' : 'Plug OFF', 'App (mobile data)'); }
-  if (task.includes('DOOR')) { add('DOOR1', 'Door open', 'Physical'); add('DOOR1', 'Door close', 'Physical'); add('DOOR2', 'Door open', 'Physical'); add('DOOR2', 'Door close', 'Physical'); }
-  if (task.includes('MOTION')) add('ESP3', 'Walk past (motion)', 'Physical');
-  if (task.includes('DIST')) add('ESP2', 'Object moved (distance)', 'Physical', 10);
-  if (task.includes('SMOKE TEST')) { add('SMOKE1', 'Smoke test button', 'Physical'); add('SMOKE2', 'Smoke test button', 'Physical'); }
-  if (task.startsWith('ALEXA')) { for (let i = 0; i < 2; i++) { add('ECHO', 'Voice query', 'Voice', 8, q.n); q.n = (q.n % 12) + 1; } }
-  if (task.startsWith('CAM')) add('CAM', 'Live view', 'App (mobile data)', 300);
-  if (task.startsWith('ECHO-APP')) { add('ECHO', 'Music play (app)', 'App (mobile data)', 120); add('ECHO', 'Music stop (app)', 'App (mobile data)'); }
+  for (const s of SCHEDULE.filter((x) => x.day_type === type)) {
+    const time = String(s.planned_time).slice(0, 5);
+    if (time > untilHm || skip.has(`${date} ${time}`)) continue;
+    const [h, m] = time.split(':').map(Number);
+    let t = h * 3600 + m * 60 + 20 + ((h * 7 + m) % 50);
+    const key = String(s.activity_key);
+    const dur = key === 'CAM' ? 300 : key === 'ECHO_APP' ? 120 : key === 'T310' ? 60 : 0;
+    for (let i = 0; i < (key === 'ALEXA' ? 2 : 1); i++) {
+      out.push({
+        event_date: date, start_time: fmt(t), end_time: dur ? fmt(t + dur) : null, device_codes: s.device_codes, device_code: (s.device_codes as string[])[0],
+        action: key === 'ALEXA' ? 'Voice query' : s.description, method: SCHEDULE_METHODS.find((x) => x.value === s.method)?.runLog ?? null,
+        scripted: true, alexa_query_no: key === 'ALEXA' ? q.n : null, operator_id: h < 13 ? JAYASREE : NAGARAJU, schedule_id: s.id, activity_key: key, notes: null,
+      });
+      if (key === 'ALEXA') q.n = (q.n % 12) + 1;
+      t += 40;
+    }
+  }
   return out;
 }
 
 function buildRunLog(): Row[] {
   const today = todayInTz(TZ);
-  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
   const nowHm = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
   const q = { n: 3 };
-  const skip = new Set([`${today} 11:15`]); // one missed slot, to show the gap honestly
+  const skip = new Set([`${addDays(today, -1)} 14:15`, `${today} 11:15`]); // missed slots, to show the gaps honestly
   const rows: Row[] = [];
-  for (const s of slotsFor(yesterday)) if (!s.time.includes('–')) rows.push(...eventsForSlot(yesterday, s.time, s.task, q, skip));
-  for (const s of slotsFor(today)) if (!s.time.includes('–') && s.time <= nowHm) rows.push(...eventsForSlot(today, s.time, s.task, q, skip));
-  rows.push({ event_date: yesterday, start_time: '13:52:41', end_time: '13:58:02', device_code: 'PI', action: 'Reboot', method: 'Physical', scripted: false, alexa_query_no: null, operator_id: NAGARAJU, notes: 'MQTT broker stopped answering; rebooted the Pi' });
-  return rows.map((r, i) => ({ ...meta(`00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `E${String(i + 1).padStart(4, '0')}`, `${r.event_date}T05:00:00Z`, r.operator_id as string), ...r, device_name: MAP.find((m) => m[0] === r.device_code)?.[1] ?? '' }));
+  for (let d = -2; d < 0; d++) rows.push(...eventsForDate(addDays(today, d), '24:00', q, skip));
+  rows.push(...eventsForDate(today, nowHm, q, skip));
+  rows.push({ event_date: addDays(today, -1), start_time: '13:52:41', end_time: '13:58:02', device_codes: ['PI'], device_code: 'PI', action: 'Reboot', method: 'Other', scripted: false, alexa_query_no: null, operator_id: NAGARAJU, schedule_id: null, activity_key: null, notes: 'MQTT broker stopped answering; rebooted the Pi' });
+  return rows.map((r, i) => ({ ...meta(`00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `E${String(i + 1).padStart(4, '0')}`, `${r.event_date}T05:00:00Z`, r.operator_id as string), ...r, device_name: deviceName(r.device_codes as string[]) }));
+}
+
+function buildCaptures(): Row[] {
+  const day = addDays(todayInTz(TZ), -1);
+  return Array.from({ length: 6 }, (_, i) => {
+    const h = 9 + i;
+    const start = new Date(Date.parse(`${day}T${String(h).padStart(2, '0')}:00:00+05:30`));
+    const warn = i === 4;
+    return {
+      ...meta(`a0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `CAP-${String(i + 1).padStart(3, '0')}`),
+      filename: `ben_${String(i + 1).padStart(5, '0')}_${day.replace(/-/g, '')}${String(h).padStart(2, '0')}0000.pcapng`,
+      started_at: start.toISOString(), stopped_at: new Date(start.getTime() + 3600000).toISOString(), traffic_class: 'benign', phase_code: 'A',
+      corr_duration_min: 60, corr_packets: 17000 + i * 911, exchanges_used: 58 - i, exchanges_per_min: 0.97, max_gap_s: warn ? 74.5 : 31.2,
+      offset_min_ms: -1.8 + i / 10, offset_max_ms: 2.4, drift_ppm: 4.1, residual_median_ms: 0.42, residual_max_ms: warn ? 3.9 : 1.6,
+      correction_status: warn ? 'WARN' : 'PASS', correction_warnings: warn ? 'max gap above 60 s' : null, correction_imported_at: new Date().toISOString(),
+    };
+  });
 }
 
 function buildChecklist(): Row[] {
   const today = todayInTz(TZ);
   const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
-  const all = (v: string) => ({ capture_running: v, drops_zero: v, chrony_am: v, chrony_pm: v, stripchart_saved: v, dnsmasq_saved: v, telemetry_ok: v, backup_copied: v });
+  const all = (v: string) => ({ monitor_wifi_off: v, capture_running: v, files_corrected: v, drops_zero: v, chrony_am: v, chrony_pm: v, stripchart_saved: v, dnsmasq_saved: v, telemetry_ok: v, backup_copied: v, rain_plate_dried: v, soil_pot_ok: v });
   return [
     { ...meta('c0000000-0000-4000-8000-000000000001', 'DAY-001'), day_no: 1, check_date: yesterday, ...all('done'), drops_zero: 'issue', unknown_device: 'no', issues_notes: 'One file reported 12 dropped packets at 13:52 during the Pi reboot.' },
     { ...meta('c0000000-0000-4000-8000-000000000002', 'DAY-002'), day_no: 2, check_date: today, ...all(null as unknown as string), capture_running: 'done', drops_zero: 'done', chrony_am: 'done', unknown_device: 'no', issues_notes: null },
@@ -117,7 +147,14 @@ function data(): Record<string, Row[]> {
     { user_id: JAYASREE, display_name: 'Jayasree', initials: 'JA', role_label: 'research_lead', email: null, active: true },
     { user_id: NAGARAJU, display_name: 'Nagaraju', initials: 'NA', role_label: 'student_researcher', email: null, active: true },
   ],
-  app_settings: [{ key: 'app.timezone', value: TZ, description: '', updated_at: '', updated_by: null }],
+  app_settings: [
+    { key: 'app.timezone', value: TZ, description: '', updated_at: '', updated_by: null },
+    { key: 'benign_run.start', value: `${addDays(todayInTz(TZ), -2)}T09:00`, description: '', updated_at: '', updated_by: null },
+    { key: 'benign_run.days', value: 14, description: '', updated_at: '', updated_by: null },
+    { key: 'benign_run.target_per_activity', value: 30, description: '', updated_at: '', updated_by: null },
+  ],
+  activity_schedule: SCHEDULE,
+  captures: buildCaptures(),
   device_map: MAP.map(([code, device, ip, mac, role, firmware, notes], i) => ({ ...meta(`d0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, code), device, ip, mac, role, firmware, notes })),
   devices: DEVICES.map(([serial_no, category, name, make_model, quantity, role, firmware_version, ip_identifier, mac_identifier], i) => ({
     ...meta(`e0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `DEV-${String(i + 1).padStart(3, '0')}`), serial_no, category, name, make_model, quantity, role, firmware_version, ip_identifier, mac_identifier, recorded_status: 'online', status_recorded_at: null, notes: null,
@@ -181,13 +218,44 @@ export function previewSave<T>(table: string, id: string | null, values: Row): T
     const r = rows.find((x) => x.id === id);
     if (!r) throw new Error('Record not found');
     Object.assign(r, values, { updated_at: now, updated_by: JAYASREE });
-    if (table === 'run_log' && values.device_code) r.device_name = MAP.find((m) => m[0] === values.device_code)?.[1] ?? '';
+    if (table === 'run_log' && values.device_codes) Object.assign(r, { device_code: (values.device_codes as string[])[0], device_name: deviceName(values.device_codes as string[]) });
     return r as T;
   }
   const n = rows.length + 1;
-  const code = table === 'run_log' ? `E${String(n).padStart(4, '0')}` : (values.code as string) ?? `NEW-${n}`;
+  const code = table === 'run_log' ? `E${String(n).padStart(4, '0')}` : table === 'activity_schedule' ? `SCH-${String(n).padStart(3, '0')}` : (values.code as string) ?? `NEW-${n}`;
   const r: Row = { ...meta(crypto.randomUUID(), code, now), ...values, code };
-  if (table === 'run_log') r.device_name = MAP.find((m) => m[0] === values.device_code)?.[1] ?? '';
+  if (table === 'run_log') {
+    const codes = (values.device_codes as string[] | undefined) ?? [String(values.device_code)];
+    const sch = SCHEDULE.find((x) => x.id === values.schedule_id);
+    Object.assign(r, { device_codes: codes, device_code: codes[0], device_name: deviceName(codes), activity_key: values.activity_key ?? sch?.activity_key ?? null });
+  }
   rows.push(r);
   return r as T;
+}
+
+export function previewSetSetting(key: string, value: unknown) {
+  const row = data().app_settings.find((r) => r.key === key);
+  if (row) row.value = value;
+  else data().app_settings.push({ key, value, description: '', updated_at: '', updated_by: JAYASREE });
+}
+
+export function previewImportCaptures(rows: Row[]): { created: number; updated: number } {
+  const caps = data().captures;
+  let created = 0;
+  let updated = 0;
+  for (const v of rows) {
+    let r = caps.find((c) => String(c.filename).toLowerCase() === String(v.filename).toLowerCase());
+    if (!r) {
+      r = { ...meta(crypto.randomUUID(), `CAP-${String(caps.length + 1).padStart(3, '0')}`, new Date().toISOString()), filename: v.filename, started_at: v.started_at, stopped_at: v.stopped_at, traffic_class: 'benign', phase_code: 'A' };
+      caps.push(r);
+      created++;
+    } else updated++;
+    const n = (k: string) => (v[k] === '' || v[k] == null ? null : Number(v[k]));
+    Object.assign(r, {
+      corr_duration_min: n('duration_min'), corr_packets: n('packets'), exchanges_used: n('exchanges_used'), exchanges_per_min: n('exchanges_per_min'), max_gap_s: n('max_gap_s'),
+      offset_min_ms: n('offset_min_ms'), offset_max_ms: n('offset_max_ms'), drift_ppm: n('drift_ppm'), residual_median_ms: n('residual_median_ms'), residual_max_ms: n('residual_max_ms'),
+      correction_status: v.status ? String(v.status).toUpperCase() : null, correction_warnings: v.warnings || null, correction_imported_at: new Date().toISOString(),
+    });
+  }
+  return { created, updated };
 }

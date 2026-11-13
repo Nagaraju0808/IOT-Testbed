@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { csvCell, parseCsv, toCsv } from '@/utils/csv';
 import { formatDuration, hoursBetween, isoToLocalInput, localInputToIso, todayInTz } from '@/utils/time';
 import { checkPublicKey, ConfigError } from '@/lib/env';
-import { ACTIONS, ALEXA_QUERIES, nextAlexaQueries, slotsFor, weekdayIndex, WEEKLY_SCHEDULE } from '@/features/sheets/data';
+import { ACTIONS, ALEXA_QUERIES, nextAlexaQueries, SCHEDULE_SEED, weekdayIndex } from '@/features/sheets/data';
+import { parseCorrectionSummary, startFromFilename } from '@/features/sheets/captures';
+import { scheduledEventValues } from '@/features/sheets/logging';
+import { dayTypeOf, nextSlot, runDay, runProgress, scheduleFor, slotsFor } from '@/features/sheets/today';
 import { checksDone, sheetDate } from '@/features/sheets/defs';
 import { basicErrors, fromFormValue } from '@/features/resources/formValues';
-import type { ChecklistEntry } from '@/types/db';
+import type { ActivitySchedule, ChecklistEntry, RunLogEntry } from '@/types/db';
 
 describe('CSV download', () => {
   it('quotes commas, quotes and newlines', () => {
@@ -44,13 +47,30 @@ describe('time helpers', () => {
   });
 });
 
+const SCHEDULE: ActivitySchedule[] = SCHEDULE_SEED.map(([day_type, time, activity_key, description, devices, method], i) => ({
+  id: `s${i}`, code: `SCH-${i}`, created_at: '', created_by: null, updated_at: '', updated_by: null, deleted_at: null, deleted_by: null, delete_reason: null,
+  day_type, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method: method as ActivitySchedule['method'],
+  notes: null, sort_order: i, active: true, effective_from: '2026-10-01',
+}));
+
+let n = 0;
+function row(date: string, s: ActivitySchedule, time: string, extra: Partial<RunLogEntry> = {}): RunLogEntry {
+  n += 1;
+  return {
+    id: `r${n}`, code: `E${n}`, created_at: '', created_by: null, updated_at: '', updated_by: null, deleted_at: null, deleted_by: null, delete_reason: null,
+    event_date: date, start_time: time, end_time: null, device_code: s.device_codes[0], device_codes: s.device_codes, device_name: '', action: s.description,
+    method: null, scripted: true, alexa_query_no: null, operator_id: 'u1', schedule_id: s.id, activity_key: s.activity_key, notes: null, ...extra,
+  };
+}
+const at = (day: 'weekday' | 'saturday', time: string) => SCHEDULE.find((s) => s.day_type === day && s.planned_time.startsWith(time))!;
+
 describe('sheet reference data', () => {
   it('matches the spreadsheet lists', () => {
-    expect(ACTIONS).toHaveLength(22);
     expect(ACTIONS).toContain('Music play (app)');
-    expect(ACTIONS).toContain('Correction');
+    expect(ACTIONS).toContain('Device reacted on its own');
     expect(ALEXA_QUERIES).toHaveLength(12);
-    expect(WEEKLY_SCHEDULE.every((r) => r.days.length === 7)).toBe(true);
+    expect(SCHEDULE_SEED.filter((r) => r[0] === 'weekday')).toHaveLength(32);
+    expect(SCHEDULE_SEED.filter((r) => r[0] === 'saturday')).toHaveLength(4);
   });
 
   it('continues the Alexa list after the last logged query and wraps after #12', () => {
@@ -60,23 +80,114 @@ describe('sheet reference data', () => {
     expect(nextAlexaQueries(12)).toEqual([1, 2]);
   });
 
-  it('returns the schedule slots for a given weekday', () => {
-    expect(weekdayIndex('2026-10-21')).toBe(2); // Wednesday
-    const wed = slotsFor('2026-10-21');
-    expect(wed[0]).toEqual({ time: '09:00', task: 'Lights ON' });
-    expect(wed.find((s) => s.time === '11:00')?.task).toContain('SMOKE TEST');
-    expect(slotsFor('2026-10-24').map((s) => s.time)).toEqual(['10:00', '10:45', '11:15', '12:15', '17:00–09:00']); // Saturday: 4 app activities
-    expect(slotsFor('2026-10-25').map((s) => s.task)).toEqual(['IDLE (all day)']); // Sunday
-  });
-
-  it('counts checks done (out of 8) like the sheet, ignoring the Yes/No column', () => {
+  it('counts checks done, ignoring the Yes/No item', () => {
     const c = { capture_running: 'done', drops_zero: 'done', chrony_am: 'issue', chrony_pm: null, stripchart_saved: 'not_done',
-      dnsmasq_saved: 'done', unknown_device: 'yes', telemetry_ok: 'done', backup_copied: null } as unknown as ChecklistEntry;
-    expect(checksDone(c)).toBe(4);
+      dnsmasq_saved: 'done', unknown_device: 'yes', telemetry_ok: 'done', backup_copied: null, monitor_wifi_off: 'done' } as unknown as ChecklistEntry;
+    expect(checksDone(c)).toBe(5);
   });
 
-  it('uses the sheet date format in CSV downloads', () => {
+  it('uses the sheet date format', () => {
     expect(sheetDate('2026-10-20')).toBe('20-10-2026');
+  });
+});
+
+describe('schedule for a day', () => {
+  it('picks the day type and the rows in force', () => {
+    expect(weekdayIndex('2026-11-18')).toBe(2); // Wednesday
+    expect(dayTypeOf('2026-11-18')).toBe('weekday');
+    expect(dayTypeOf('2026-11-21')).toBe('saturday');
+    expect(dayTypeOf('2026-11-22')).toBe('sunday');
+    expect(scheduleFor('2026-11-18', SCHEDULE)).toHaveLength(32);
+    expect(scheduleFor('2026-11-21', SCHEDULE).map((s) => s.planned_time.slice(0, 5))).toEqual(['10:00', '10:45', '11:15', '12:15']);
+    expect(scheduleFor('2026-11-22', SCHEDULE)).toEqual([]);
+  });
+
+  it('applies a later version of a row from its effective date, and skips inactive rows', () => {
+    const changed = { ...at('saturday', '10:00'), id: 'v2', description: 'Camera 3 min', effective_from: '2026-11-21' };
+    const off = { ...at('saturday', '12:15'), id: 'off', active: false };
+    const rows = [...SCHEDULE.filter((s) => s.id !== at('saturday', '12:15').id), changed, off];
+    expect(scheduleFor('2026-11-14', rows).find((s) => s.planned_time === '10:00:00')?.description).toBe('Camera live view 5 min (app)');
+    expect(scheduleFor('2026-11-21', rows).find((s) => s.planned_time === '10:00:00')?.description).toBe('Camera 3 min');
+    expect(scheduleFor('2026-11-21', rows)).toHaveLength(3);
+  });
+
+  it('marks logged, missed after 15 minutes, due and the next activity', () => {
+    const d = '2026-11-16';
+    const runLog = [row(d, at('weekday', '09:00'), '09:00:12'), row(d, at('weekday', '09:45'), '09:46:02')];
+    const slots = slotsFor(d, SCHEDULE, runLog, '10:01:00');
+    const state = (t: string) => slots.find((s) => s.time === t)!.state;
+    expect(state('09:00')).toBe('logged');
+    expect(state('09:15')).toBe('missed'); // 46 min late, no row
+    expect(state('09:30')).toBe('missed'); // 31 min
+    expect(state('09:45')).toBe('partial'); // ALEXA: 1 of 2 rows (counted as missed on Progress)
+    expect(slotsFor(d, SCHEDULE, runLog, '09:55:00').find((s) => s.time === '09:45')!.state).toBe('partial');
+    expect(state('10:00')).toBe('due');
+    expect(state('10:15')).toBe('later');
+    expect(nextSlot(slots, '10:01:00')?.time).toBe('10:00');
+    expect(slotsFor(d, SCHEDULE, runLog, '09:30:00').find((s) => s.time === '09:15')!.state).toBe('due'); // exactly 15 min: not yet missed
+  });
+
+  it('pre-fills a Log it row from the schedule', () => {
+    const v = scheduledEventValues(at('weekday', '09:15'), { date: '2026-11-16', time: '09:15:07', operator: 'u1', lastQuery: 4 });
+    expect(v).toMatchObject({ event_date: '2026-11-16', start_time: '09:15:07', device_codes: ['TAPO', 'WIPRO'], method: 'App (mobile data)', scripted: true, operator_id: 'u1', alexa_query_no: null });
+    expect(scheduledEventValues(at('weekday', '09:45'), { date: '2026-11-16', time: '09:45:00', operator: 'u1', lastQuery: 4 }).alexa_query_no).toBe(5);
+    const smoke = scheduledEventValues(at('weekday', '11:00'), { date: '2026-11-18', time: '11:02:00', operator: 'u1', lastQuery: null, smokeTest: true });
+    expect(smoke).toMatchObject({ device_codes: ['SMOKE1', 'SMOKE2'], activity_key: 'SMOKE_TEST' });
+  });
+});
+
+describe('14-day run progress', () => {
+  const run = { start: '2026-11-16T09:00', days: 14, target: 30 };
+
+  it('numbers the days of the run', () => {
+    expect(runDay(run, '2026-11-16')).toBe(1);
+    expect(runDay(run, '2026-11-29')).toBe(14);
+    expect(runDay(run, '2026-11-30')).toBeNull();
+    expect(runDay({ ...run, start: null }, '2026-11-16')).toBeNull();
+  });
+
+  it('counts planned, logged and missed per day and per activity type', () => {
+    const d1 = '2026-11-16';
+    const runLog = [
+      row(d1, at('weekday', '09:00'), '09:00:12'),
+      row(d1, at('weekday', '09:15'), '09:15:30'),
+      row(d1, at('weekday', '09:45'), '09:45:10', { alexa_query_no: 1 }),
+      row(d1, at('weekday', '09:45'), '09:45:40', { alexa_query_no: 2 }),
+      row(d1, at('weekday', '09:00'), '13:52:41', { scripted: false, schedule_id: null, activity_key: null, notes: 'reboot' }),
+    ];
+    const { days, activities } = runProgress(run, SCHEDULE, runLog, '2026-11-17', '08:00:00');
+    expect(days).toHaveLength(14);
+    expect(days[0]).toMatchObject({ day: 1, planned: 32, logged: 3, missed: 29, unscripted: 1 });
+    expect(days[1]).toMatchObject({ planned: 32, logged: 0, missed: 0, open: 32 });
+    const by = (k: string) => activities.find((a) => a.key === k)!;
+    // 10 weekdays x 5 PLUG slots + 2 Saturdays x 2
+    expect(by('PLUG')).toMatchObject({ logged: 1, plannedSoFar: 5, plannedTotal: 54, status: 'behind' });
+    // ALEXA: 2 rows per slot, 5 slots on 10 weekdays
+    expect(by('ALEXA')).toMatchObject({ logged: 2, plannedTotal: 100 });
+    // LIGHTS_ON is planned only 10 times: the target of 30 cannot be reached
+    expect(by('LIGHTS_ON')).toMatchObject({ plannedTotal: 10, status: 'cannot_reach' });
+    expect(by('SMOKE_TEST')).toMatchObject({ plannedTotal: 2, target: null, status: 'no_target' });
+  });
+});
+
+describe('correction_summary.csv', () => {
+  it('reads the start time from dumpcap and dated file names', () => {
+    expect(startFromFilename('ben_00003_20261116100000.pcapng')).toBe('2026-11-16T10:00:00');
+    expect(startFromFilename('2026-11-16_10-00.pcapng')).toBe('2026-11-16T10:00:00');
+    expect(startFromFilename('capture.pcapng')).toBeNull();
+  });
+
+  it('parses rows, converts the IST start to UTC and reports bad lines', () => {
+    const csv = [
+      'file,duration_min,packets,exchanges_used,exchanges_per_min,max_gap_s,offset_min_ms,offset_max_ms,drift_ppm,residual_median_ms,residual_max_ms,status,warnings',
+      'C:\\captures\\ben_00001_20261116090000.pcapng,60.0,18234,58,0.97,75.2,-1.8,2.3,4.1,0.4,1.9,PASS,',
+      'bad name.pcapng,60,1,1,1,1,1,1,1,1,1,PASS,',
+    ].join('\n');
+    const p = parseCorrectionSummary(csv, 'Asia/Kolkata');
+    expect(p.rows).toHaveLength(1);
+    expect(p.rows[0]).toMatchObject({ filename: 'ben_00001_20261116090000.pcapng', started_at: '2026-11-16T03:30:00.000Z', stopped_at: '2026-11-16T04:30:00.000Z', packets: '18234', status: 'PASS' });
+    expect(p.problems[0]).toMatch(/Line 3/);
+    expect(parseCorrectionSummary('file,packets\nx,1', 'Asia/Kolkata').problems[0]).toMatch(/Missing columns/);
   });
 });
 

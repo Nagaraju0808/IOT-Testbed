@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { SelectField, TextAreaField, TextField, type Option } from '@/components/ui/Field';
+import { ChipSelect, SelectField, TextAreaField, TextField, type Option } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { useRefreshAll } from '@/hooks/useData';
@@ -29,6 +29,17 @@ function FieldInput({ field, value, onChange, error, lk, values, locked }: { fie
   const required = isRequired(field, values);
   const common = { label: field.label, help: field.help, error, required, placeholder: field.placeholder, disabled: locked };
   switch (field.type) {
+    case 'codes':
+      return (
+        <ChipSelect
+          label={`${field.label}${required ? ' *' : ''}`}
+          help={field.help}
+          error={error}
+          options={lk.deviceMap.map((d) => ({ value: d.code, label: d.code }))}
+          value={value ? value.split(',') : []}
+          onChange={(v) => !locked && onChange(v.join(','))}
+        />
+      );
     case 'textarea':
       return <TextAreaField {...common} mono={field.mono} rows={field.rows ?? 3} value={value} onChange={(e) => onChange(e.target.value)} />;
     case 'select':
@@ -88,6 +99,8 @@ export function ResourceForm<T extends { id: string; code: string }>({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const needsReason = Boolean(original && def.reasonOnEdit);
   const values = useMemo(() => parseForm(def.fields, state), [state, def.fields]);
 
   const set = (name: string, v: string) => {
@@ -99,6 +112,7 @@ export function ResourceForm<T extends { id: string; code: string }>({
     e.preventDefault();
     setSaveError(null);
     const errs = { ...basicErrors(def.fields, state), ...(def.validate?.(values, lk, original) ?? {}) };
+    if (needsReason && !reason.trim()) errs.__reason = 'Give a reason for this change.';
     setErrors(errs);
     if (Object.values(errs).some(Boolean)) return;
 
@@ -114,6 +128,7 @@ export function ResourceForm<T extends { id: string; code: string }>({
       onSaved(original);
       return;
     }
+    if (needsReason) payload.change_reason = reason.trim();
     setSaving(true);
     try {
       const row = await saveRecord<T>(def.table, original?.id ?? null, payload);
@@ -146,7 +161,21 @@ export function ResourceForm<T extends { id: string; code: string }>({
           ) : null,
         )}
       </div>
-      {original && <p className="text-xs text-muted">Old values are kept in this record's History tab.</p>}
+      {needsReason && (
+        <TextAreaField
+          label="Reason for this change"
+          required
+          rows={2}
+          value={reason}
+          error={errors.__reason}
+          help="Kept with the old values in the history, so the schedule never changes silently."
+          onChange={(e) => {
+            setReason(e.target.value);
+            setErrors((x) => ({ ...x, __reason: '' }));
+          }}
+        />
+      )}
+      {original && !needsReason && <p className="text-xs text-muted">Old values are kept in this record's History.</p>}
       {Object.values(errors).some(Boolean) && <Notice tone="error">Please fix the highlighted fields.</Notice>}
       {saveError && <Notice tone="error" title="Not saved">{saveError}</Notice>}
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">

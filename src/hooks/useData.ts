@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { listPlain, listRows, type ListOptions } from '@/services/api';
 import type { AppSetting, TeamMember } from '@/types/db';
+import type { RunSettings } from '@/features/sheets/today';
 import { DEFAULT_TZ } from '@/utils/time';
 
 export function useRows<T>(table: string, opts: ListOptions = {}, enabled = true) {
@@ -40,11 +41,23 @@ export function useTeam() {
 
 export interface Settings {
   tz: string;
+  run: RunSettings;
 }
 
 export function settingsFromRows(rows: AppSetting[]): Settings {
-  const tz = rows.find((r) => r.key === 'app.timezone')?.value;
-  return { tz: typeof tz === 'string' ? tz : DEFAULT_TZ };
+  const get = (k: string) => rows.find((r) => r.key === k)?.value;
+  const tz = get('app.timezone');
+  const start = get('benign_run.start');
+  const days = Number(get('benign_run.days'));
+  const target = Number(get('benign_run.target_per_activity'));
+  return {
+    tz: typeof tz === 'string' ? tz : DEFAULT_TZ,
+    run: {
+      start: typeof start === 'string' && /^\d{4}-\d{2}-\d{2}/.test(start) ? start : null,
+      days: Number.isFinite(days) && days > 0 ? days : 14,
+      target: Number.isFinite(target) && target > 0 ? target : 30,
+    },
+  };
 }
 
 export function useSettings() {

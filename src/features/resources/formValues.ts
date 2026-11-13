@@ -9,6 +9,7 @@ export type FormState = Record<string, string>;
 export function toFormValue(field: FieldDef, value: unknown): string {
   if (value === null || value === undefined) return '';
   if (field.type === 'time') return String(value).slice(0, 8);
+  if (field.type === 'codes') return Array.isArray(value) ? value.join(',') : String(value);
   return String(value);
 }
 
@@ -22,6 +23,8 @@ export function fromFormValue(field: FieldDef, value: string): unknown {
     case 'time':
       // accept HH:MM and HH:MM:SS
       return s === '' ? null : /^\d{2}:\d{2}$/.test(s) ? `${s}:00` : s;
+    case 'codes':
+      return s === '' ? null : s.split(',').map((c) => c.trim()).filter(Boolean);
     default:
       return s === '' ? null : value;
   }

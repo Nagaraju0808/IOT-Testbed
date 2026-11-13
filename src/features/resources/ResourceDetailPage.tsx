@@ -122,7 +122,7 @@ export function ResourceDetailPage<T extends { id: string; code: string }>({ def
         message="It is hidden from the list but kept with its history. Tick “Show removed” on the list to find and restore it."
         confirmLabel="Remove"
         danger
-        reason="optional"
+        reason={def.reasonOnEdit ? 'required' : 'optional'}
         onClose={() => setRemoving(false)}
         onConfirm={async (reason) => {
           await softDelete(def.table, row.id, reason);

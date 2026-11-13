@@ -1,20 +1,23 @@
 /**
- * Page definitions for the four editable sheets. Columns and CSV headers
- * follow the spreadsheets' column order.
+ * Page definitions for the editable tables. Columns and CSV headers follow
+ * the spreadsheets' column order.
  */
 import { Badge, StatusBadge } from '@/components/ui/Badge';
 import { Mono } from '@/components/ui/Layout';
 import { ACTION_OPTIONS, CHECK_OPTIONS, DEVICE_STATUS, METHOD_OPTIONS, SCRIPTED, YES_NO } from '@/features/options';
-import type { ResourceDef } from '@/features/resources/types';
-import type { ChecklistEntry, Device, DeviceMapEntry, RunLogEntry } from '@/types/db';
-import { formatDate, isoToLocalInput } from '@/utils/time';
-import { ALEXA_QUERIES, CHECKS } from './data';
+import type { FieldDef, ResourceDef } from '@/features/resources/types';
+import { scheduleLabel } from '@/hooks/useLookups';
+import type { ActivitySchedule, ChecklistEntry, Device, DeviceMapEntry, RunLogEntry } from '@/types/db';
+import { formatDate, todayInTz } from '@/utils/time';
+import { ALEXA_QUERIES, CHECKS, SCHEDULE_METHODS } from './data';
 import { CodeContext, SlotContext } from './context';
 
 /** YYYY-MM-DD -> DD-MM-YYYY (the sheets' date format). */
 export const sheetDate = (d: string | null | undefined) => (d ? d.split('-').reverse().join('-') : '');
-const nowTime = (tz: string) => isoToLocalInput(new Date().toISOString(), tz).slice(11, 16) + ':' + String(new Date().getSeconds()).padStart(2, '0');
-const today = (tz: string) => new Date().toLocaleDateString('en-CA', { timeZone: tz });
+
+/** Current wall-clock time in tz, HH:MM:SS. */
+export const nowHms = (tz: string, at: Date = new Date()) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(at);
 
 /* -------------------------------------------------------- Device Tracker */
 
@@ -28,7 +31,7 @@ export const deviceDef: ResourceDef<Device> = {
   orderBy: 'serial_no',
   ascending: true,
   describe: (d) => d.name,
-  search: (d) => [d.serial_no, d.category, d.name, d.make_model, d.role, d.firmware_version, d.ip_identifier, d.mac_identifier, d.notes].join(' '),
+  search: (d) => [d.serial_no, d.map_code, d.category, d.name, d.make_model, d.role, d.firmware_version, d.ip_identifier, d.mac_identifier, d.notes].join(' '),
   filters: [
     { name: 'recorded_status', label: 'Status', options: () => DEVICE_STATUS },
   ],
@@ -37,11 +40,12 @@ export const deviceDef: ResourceDef<Device> = {
     { name: 'category', label: 'Category', type: 'text', required: true, placeholder: 'e.g. Laptop, Camera, Board' },
     { name: 'name', label: 'Item / Device', type: 'text', required: true },
     { name: 'make_model', label: 'Make / Model', type: 'text' },
+    { name: 'map_code', label: 'Device map code', type: 'ref', refTable: 'device_map', help: 'Links this device to its Device map row, so the two can be checked for the same IP and firmware.' },
     { name: 'quantity', label: 'Qty', type: 'integer', required: true, min: 1, max: 1000, initial: () => 1 },
     { name: 'role', label: 'Role in testbed', type: 'text' },
     { name: 'firmware_version', label: 'Firmware', type: 'text', mono: true },
-    { name: 'ip_identifier', label: 'IP last4', type: 'text', mono: true },
-    { name: 'mac_identifier', label: 'MAC last4', type: 'text', mono: true },
+    { name: 'ip_identifier', label: 'IP', type: 'text', mono: true },
+    { name: 'mac_identifier', label: 'MAC', type: 'text', mono: true },
     { name: 'recorded_status', label: 'Status', type: 'select', required: true, options: DEVICE_STATUS, initial: () => 'unknown' },
     { name: 'notes', label: 'Notes', type: 'textarea', rows: 2 },
   ],
@@ -60,11 +64,12 @@ export const deviceDef: ResourceDef<Device> = {
       ),
       sortValue: (d) => d.name.toLowerCase(),
     },
-    { key: 'qty', header: 'Qty', className: 'text-right', render: (d) => <Mono>{d.quantity}</Mono>, sortValue: (d) => d.quantity },
+    { key: 'code', header: 'Code', render: (d) => <Mono className="font-medium">{d.map_code ?? ''}</Mono>, sortValue: (d) => d.map_code ?? '' },
+    { key: 'qty', header: 'Qty', className: 'text-right', render: (d) => <Mono>{d.quantity}</Mono>, sortValue: (d) => d.quantity, hideOnMobile: true },
     { key: 'role', header: 'Role in testbed', render: (d) => d.role ?? '—', sortValue: (d) => d.role ?? '' },
     { key: 'fw', header: 'Firmware', render: (d) => <Mono className="break-all">{d.firmware_version ?? '—'}</Mono>, hideOnMobile: true },
-    { key: 'ip', header: 'IP last4', className: 'text-right', render: (d) => <Mono>{d.ip_identifier ?? '—'}</Mono> },
-    { key: 'mac', header: 'MAC last4', className: 'text-right', render: (d) => <Mono>{d.mac_identifier ?? '—'}</Mono> },
+    { key: 'ip', header: 'IP', className: 'text-right', render: (d) => <Mono>{d.ip_identifier ?? '—'}</Mono> },
+    { key: 'mac', header: 'MAC', className: 'text-right', render: (d) => <Mono>{d.mac_identifier ?? '—'}</Mono>, hideOnMobile: true },
     { key: 'status', header: 'Status', render: (d) => <StatusBadge value={d.recorded_status} />, sortValue: (d) => d.recorded_status },
     { key: 'notes', header: 'Notes', render: (d) => <span className="line-clamp-2 text-ink-3">{d.notes ?? ''}</span>, hideOnMobile: true },
   ],
@@ -73,11 +78,12 @@ export const deviceDef: ResourceDef<Device> = {
     { header: 'Category', value: (d) => d.category },
     { header: 'Item / Device', value: (d) => d.name },
     { header: 'Make / Model', value: (d) => d.make_model },
+    { header: 'Device map code', value: (d) => d.map_code },
     { header: 'Qty', value: (d) => d.quantity },
     { header: 'Role in testbed', value: (d) => d.role },
     { header: 'Firmware', value: (d) => d.firmware_version },
-    { header: 'IP last4', value: (d) => d.ip_identifier },
-    { header: 'MAC last4', value: (d) => d.mac_identifier },
+    { header: 'IP', value: (d) => d.ip_identifier },
+    { header: 'MAC', value: (d) => d.mac_identifier },
     { header: 'Status', value: (d) => DEVICE_STATUS.find((s) => s.value === d.recorded_status)?.label },
     { header: 'Notes', value: (d) => d.notes },
   ],
@@ -144,6 +150,65 @@ export const deviceMapDef: ResourceDef<DeviceMapEntry> = {
   ],
 };
 
+/* ------------------------------------------------------- Activity schedule */
+
+export const DAY_TYPES = [
+  { value: 'weekday', label: 'Weekday (Mon–Fri)' },
+  { value: 'saturday', label: 'Saturday' },
+  { value: 'sunday', label: 'Sunday' },
+];
+const ACTIVE = [
+  { value: 'true', label: 'Active' },
+  { value: 'false', label: 'Not active' },
+];
+export const methodLabel = (m: string) => SCHEDULE_METHODS.find((x) => x.value === m)?.label ?? m;
+
+export const scheduleDef: ResourceDef<ActivitySchedule> = {
+  table: 'activity_schedule',
+  title: 'Schedule',
+  singular: 'Activity',
+  path: '/schedule',
+  icon: 'schedule',
+  eyebrow: 'Planned activities of the benign run',
+  orderBy: 'planned_time',
+  ascending: true,
+  reasonOnEdit: true,
+  describe: (s) => scheduleLabel(s),
+  search: (s) => [s.day_type, s.planned_time, s.activity_key, s.description, s.device_codes.join(' '), s.notes].join(' '),
+  fields: [
+    { name: 'day_type', label: 'Day', type: 'select', required: true, options: DAY_TYPES, initial: () => 'weekday' },
+    { name: 'planned_time', label: 'Planned time', type: 'time', required: true },
+    { name: 'activity_key', label: 'Activity key', type: 'text', required: true, mono: true, placeholder: 'PLUG, CAM, ALEXA…', help: 'Capital letters, digits and _. Events of the same key are counted together on the Progress page.' },
+    { name: 'method', label: 'Method', type: 'select', required: true, options: SCHEDULE_METHODS },
+    { name: 'description', label: 'What to do', type: 'text', required: true, wide: true },
+    { name: 'device_codes', label: 'Devices', type: 'codes', required: true, wide: true, help: 'Codes from the Device map.' },
+    { name: 'notes', label: 'Notes', type: 'textarea', rows: 2 },
+    { name: 'active', label: 'Active', type: 'select', required: true, options: ACTIVE, initial: () => 'true' },
+    { name: 'effective_from', label: 'Effective from', type: 'date', required: true, initial: (lk) => todayInTz(lk.tz), help: 'The row applies from this date on.' },
+    { name: 'sort_order', label: 'Sort order', type: 'integer', initial: () => 0 },
+  ],
+  validate: (v): Record<string, string> => (/^[A-Z0-9_]{1,32}$/.test(String(v.activity_key ?? '')) ? {} : { activity_key: 'Use capital letters, digits and _ (max 32).' }),
+  columns: () => [
+    { key: 'time', header: 'Time', render: (s) => <Mono>{s.planned_time.slice(0, 5)}</Mono>, sortValue: (s) => s.planned_time },
+    { key: 'key', header: 'Activity', primary: true, render: (s) => <Mono className="font-medium">{s.activity_key}</Mono> },
+    { key: 'desc', header: 'What to do', render: (s) => s.description },
+    { key: 'dev', header: 'Devices', render: (s) => <Mono className="text-ink-3">{s.device_codes.join(' ')}</Mono> },
+    { key: 'method', header: 'Method', render: (s) => methodLabel(s.method), hideOnMobile: true },
+  ],
+  csv: () => [
+    { header: 'Code', value: (s) => s.code },
+    { header: 'Day', value: (s) => s.day_type },
+    { header: 'Planned time', value: (s) => s.planned_time.slice(0, 5) },
+    { header: 'Activity key', value: (s) => s.activity_key },
+    { header: 'Description', value: (s) => s.description },
+    { header: 'Devices', value: (s) => s.device_codes.join(' ') },
+    { header: 'Method', value: (s) => s.method },
+    { header: 'Active', value: (s) => (s.active ? 'yes' : 'no') },
+    { header: 'Effective from', value: (s) => s.effective_from },
+    { header: 'Notes', value: (s) => s.notes },
+  ],
+};
+
 /* --------------------------------------------------------------- Run log */
 
 const queryLabel = (n: number | null) => {
@@ -158,53 +223,72 @@ export const runLogDef: ResourceDef<RunLogEntry> = {
   path: '/run-log',
   icon: 'report',
   eyebrow: 'One row per event · ground truth for dataset labels',
-  intro: 'Log the ACTUAL start and end time (24-hour, HH:MM:SS from a phone with automatic network time). Unscripted events too: set Scripted? = No.',
+  intro: 'Times are IST with seconds. Scripted activities are fastest to log from the Today page; unscripted events need a note.',
   orderBy: 'event_date',
   sort: (a, b) => b.event_date.localeCompare(a.event_date) || b.start_time.localeCompare(a.start_time),
   dateField: 'event_date',
   memberField: 'operator_id',
-  describe: (r) => `${r.code} · ${r.device_code} · ${r.action}`,
+  describe: (r) => `${r.code} · ${r.device_codes.join(' + ')} · ${r.action}`,
   aside: (r) => <SlotContext row={r} />,
-  search: (r) => [r.device_code, r.device_name, r.action, r.method, r.notes].join(' '),
+  search: (r) => [r.device_codes.join(' '), r.device_name, r.action, r.method, r.activity_key, r.notes].join(' '),
   filters: [
-    { name: 'device_code', label: 'Device', options: (lk) => lk.deviceMap.map((d) => ({ value: d.code, label: `${d.code} — ${d.device}` })) },
-    { name: 'action', label: 'Action', options: () => ACTION_OPTIONS },
+    {
+      name: 'device_codes',
+      label: 'Device',
+      options: (lk) => lk.deviceMap.map((d) => ({ value: d.code, label: `${d.code} — ${d.device}` })),
+      test: (row, v) => ((row.device_codes as string[] | null) ?? [String(row.device_code)]).includes(v),
+    },
     { name: 'scripted', label: 'Scripted?', options: () => SCRIPTED },
+    {
+      name: 'activity_key',
+      label: 'Activity',
+      options: (lk) => [...new Set(lk.schedule.map((s) => s.activity_key)), 'SMOKE_TEST'].sort().map((k) => ({ value: k, label: k })),
+    },
+    { name: 'action', label: 'Action', options: () => ACTION_OPTIONS },
   ],
   fields: [
-    { name: 'event_date', label: 'Date', type: 'date', required: true, initial: (lk) => today(lk.tz) },
-    { name: 'start_time', label: 'Start time', type: 'time', required: true, initial: (lk) => nowTime(lk.tz) },
-    { name: 'end_time', label: 'End time', type: 'time' },
-    { name: 'device_code', label: 'Device code', type: 'ref', refTable: 'device_map', required: true, help: 'The device name is filled in from the Device map.' },
-    { name: 'action', label: 'Action', type: 'select', required: true, options: ACTION_OPTIONS },
+    { name: 'event_date', label: 'Date', type: 'date', required: true, initial: (lk) => todayInTz(lk.tz) },
+    { name: 'start_time', label: 'Start time (IST)', type: 'time', required: true, initial: (lk) => nowHms(lk.tz) },
+    { name: 'end_time', label: 'End time (IST)', type: 'time' },
+    { name: 'device_codes', label: 'Devices', type: 'codes', required: true, wide: true, help: 'Every device involved. The names are filled in from the Device map.' },
+    {
+      name: 'action',
+      label: 'Action',
+      type: 'select',
+      required: true,
+      // a scheduled activity is logged with its description as the action
+      options: (_lk, v) => (v.action && !ACTION_OPTIONS.some((o) => o.value === v.action) ? [{ value: String(v.action), label: String(v.action) }, ...ACTION_OPTIONS] : ACTION_OPTIONS),
+    },
     { name: 'method', label: 'Method', type: 'select', options: METHOD_OPTIONS },
-    { name: 'scripted', label: 'Scripted?', type: 'select', options: SCRIPTED, initial: () => 'true' },
+    { name: 'scripted', label: 'Scripted?', type: 'select', required: true, options: SCRIPTED, initial: () => 'true' },
+    { name: 'schedule_id', label: 'Schedule row', type: 'ref', refTable: 'activity_schedule', wide: true, help: 'The planned activity this event belongs to (empty for unscripted events).' },
     {
       name: 'alexa_query_no',
       label: 'Query # (Alexa)',
       type: 'select',
       options: ALEXA_QUERIES.map((q) => ({ value: String(q.no), label: `#${q.no} — ${q.query}` })),
-      showIf: (v) => v.device_code === 'ECHO' || v.action === 'Voice query',
+      showIf: (v) => (Array.isArray(v.device_codes) && v.device_codes.includes('ECHO')) || v.action === 'Voice query',
     },
     { name: 'operator_id', label: 'Operator', type: 'member', required: true, initial: (lk) => lk.me },
-    { name: 'notes', label: 'Notes', type: 'textarea', rows: 2 },
+    { name: 'notes', label: 'Notes', type: 'textarea', rows: 2, required: (v) => v.scripted === 'false', help: 'Required for an unscripted event: what happened and why.' },
   ],
   validate: (v): Record<string, string> => (v.end_time && v.start_time && String(v.end_time) < String(v.start_time) ? { end_time: 'End time cannot be before the start time.' } : {}),
   columns: (lk) => [
-    { key: 'id', header: 'Event ID', render: (r) => <Mono className="text-muted">{r.code}</Mono>, sortValue: (r) => r.code },
+    { key: 'id', header: 'Event ID', render: (r) => <Mono className="text-muted">{r.code}</Mono>, sortValue: (r) => r.code, hideOnMobile: true },
     { key: 'date', header: 'Date', render: (r) => <Mono className="whitespace-nowrap">{r.event_date}</Mono>, sortValue: (r) => r.event_date },
     { key: 'start', header: 'Start', render: (r) => <Mono>{r.start_time.slice(0, 8)}</Mono>, sortValue: (r) => `${r.event_date} ${r.start_time}` },
     { key: 'end', header: 'End', render: (r) => <Mono>{r.end_time?.slice(0, 8) ?? ''}</Mono> },
     {
       key: 'device',
-      header: 'Device',
+      header: 'Devices · action',
       primary: true,
       render: (r) => (
         <span className="flex flex-col">
           <span>
-            <span className="mr-2 font-mono text-[13px] font-medium">{r.device_code}</span><span>{r.action}</span>
+            <span className="mr-2 font-mono text-[13px] font-medium">{r.device_codes.join(' ')}</span>
+            <span>{r.action}</span>
           </span>
-          <span className="text-xs text-muted">{r.device_name}</span>
+          <span className="text-xs text-muted">{r.activity_key ?? r.device_name}</span>
         </span>
       ),
       sortValue: (r) => r.device_code,
@@ -215,19 +299,21 @@ export const runLogDef: ResourceDef<RunLogEntry> = {
     { key: 'op', header: 'Operator', render: (r) => lk.memberName(r.operator_id), hideOnMobile: true },
     { key: 'notes', header: 'Notes', render: (r) => <span className="line-clamp-2 text-ink-3">{r.notes ?? ''}</span>, hideOnMobile: true },
   ],
+  // for labelling: ISO dates, IST times with seconds, codes separated by spaces
   csv: (lk) => [
-    { header: 'Event ID', value: (r) => r.code },
-    { header: 'Date (DD-MM-YYYY)', value: (r) => sheetDate(r.event_date) },
-    { header: 'Start time', value: (r) => r.start_time?.slice(0, 8) },
-    { header: 'End time', value: (r) => r.end_time?.slice(0, 8) },
-    { header: 'Device code', value: (r) => r.device_code },
-    { header: 'Device name', value: (r) => r.device_name },
-    { header: 'Action', value: (r) => r.action },
-    { header: 'Method', value: (r) => r.method },
-    { header: 'Scripted?', value: (r) => (r.scripted === null ? '' : r.scripted ? 'Yes' : 'No') },
-    { header: 'Query # (Alexa)', value: (r) => r.alexa_query_no },
-    { header: 'Operator', value: (r) => (r.operator_id ? lk.memberName(r.operator_id) : '') },
-    { header: 'Notes', value: (r) => r.notes },
+    { header: 'event_id', value: (r) => r.code },
+    { header: 'date', value: (r) => r.event_date },
+    { header: 'start_ist', value: (r) => r.start_time?.slice(0, 8) },
+    { header: 'end_ist', value: (r) => r.end_time?.slice(0, 8) },
+    { header: 'device_codes', value: (r) => r.device_codes.join(' ') },
+    { header: 'action', value: (r) => r.action },
+    { header: 'method', value: (r) => r.method },
+    { header: 'scripted', value: (r) => (r.scripted === null ? '' : r.scripted ? 'yes' : 'no') },
+    { header: 'activity_key', value: (r) => r.activity_key },
+    { header: 'schedule_code', value: (r) => (r.schedule_id ? lk.scheduleById.get(r.schedule_id)?.code ?? '' : '') },
+    { header: 'alexa_query_no', value: (r) => r.alexa_query_no },
+    { header: 'operator', value: (r) => lk.memberName(r.operator_id) },
+    { header: 'notes', value: (r) => r.notes },
   ],
 };
 
@@ -235,13 +321,25 @@ export const runLogDef: ResourceDef<RunLogEntry> = {
 
 export const CHECK_KEYS = CHECKS.filter((c) => c.kind === 'check').map((c) => c.key) as (keyof ChecklistEntry)[];
 
-/** "Checks done" column: number of checks marked Done (out of 8). */
+/** "Checks done" column: number of checks marked Done. */
 export function checksDone(c: ChecklistEntry): number {
   return CHECK_KEYS.filter((k) => c[k] === 'done').length;
 }
 
+/** Extra fields that belong right after a check. */
+const CHECK_EXTRAS: Record<string, FieldDef[]> = {
+  files_corrected: [
+    { name: 'files_pass', label: 'Files PASS', type: 'integer', min: 0 },
+    { name: 'files_warn', label: 'Files WARN', type: 'integer', min: 0 },
+    { name: 'files_skip', label: 'Files SKIP', type: 'integer', min: 0 },
+  ],
+  drops_zero: [{ name: 'drops_count', label: 'Dropped packets (capinfos)', type: 'integer', min: 0 }],
+  backup_copied: [{ name: 'backup_location', label: 'Backup copied to', type: 'text', placeholder: 'e.g. External SSD "TESTBED-2", folder 2026-11-16' }],
+};
+
 export function checklistDef(rowsPerDay: Map<string, number>): ResourceDef<ChecklistEntry> {
   const rowsFor = (c: ChecklistEntry) => rowsPerDay.get(c.check_date) ?? 0;
+  const label = (v: string | null) => [...CHECK_OPTIONS, ...YES_NO].find((o) => o.value === v)?.label ?? '';
   return {
     table: 'daily_checklist',
     title: 'Daily Checklist',
@@ -252,12 +350,15 @@ export function checklistDef(rowsPerDay: Map<string, number>): ResourceDef<Check
     orderBy: 'check_date',
     dateField: 'check_date',
     describe: (c) => `Day ${c.day_no ?? '—'} · ${formatDate(c.check_date)}`,
-    search: (c) => [c.day_no, c.check_date, c.issues_notes].join(' '),
+    search: (c) => [c.day_no, c.check_date, c.backup_location, c.issues_notes].join(' '),
     fields: [
-      { name: 'day_no', label: 'Day', type: 'integer', min: 1 },
-      { name: 'check_date', label: 'Date', type: 'date', required: true, initial: (lk) => today(lk.tz) },
-      ...CHECKS.map((c) => ({ name: c.key, label: c.label, type: 'select' as const, options: c.kind === 'yesno' ? YES_NO : CHECK_OPTIONS })),
-      { name: 'issues_notes', label: 'Issues / notes', type: 'textarea' as const, rows: 3 },
+      { name: 'check_date', label: 'Date', type: 'date', required: true, initial: (lk) => todayInTz(lk.tz) },
+      { name: 'day_no', label: 'Day of the run', type: 'integer', min: 1, help: 'Calculated from the run start when it is set.' },
+      ...CHECKS.flatMap((c): FieldDef[] => [
+        { name: c.key, label: c.label, type: 'select', options: c.kind === 'yesno' ? YES_NO : CHECK_OPTIONS },
+        ...(CHECK_EXTRAS[c.key] ?? []),
+      ]),
+      { name: 'issues_notes', label: 'Notes', type: 'textarea', rows: 3 },
     ],
     overviewExtra: (c) => (
       <p className="border-t border-line pt-4 text-sm text-ink-2">
@@ -284,23 +385,27 @@ export function checklistDef(rowsPerDay: Map<string, number>): ResourceDef<Check
           return n ? <Badge tone="danger">{n} issue{n > 1 ? 's' : ''}</Badge> : '';
         },
       },
+      {
+        key: 'files',
+        header: 'PASS / WARN / SKIP',
+        render: (c) => (c.files_pass ?? c.files_warn ?? c.files_skip) != null ? <Mono>{c.files_pass ?? 0} / {c.files_warn ?? 0} / {c.files_skip ?? 0}</Mono> : '',
+        hideOnMobile: true,
+      },
+      { key: 'drops', header: 'Drops', className: 'text-right', render: (c) => (c.drops_count == null ? '' : <Mono className={c.drops_count ? 'text-negative' : ''}>{c.drops_count}</Mono>), hideOnMobile: true },
       { key: 'unknown', header: 'Unknown device?', render: (c) => (c.unknown_device === 'yes' ? <Badge tone="danger">Yes</Badge> : c.unknown_device === 'no' ? 'No' : '') },
       { key: 'rows', header: 'Run log rows', className: 'text-right', render: (c) => <Mono>{rowsFor(c)}</Mono>, sortValue: (c) => rowsFor(c) },
-      { key: 'notes', header: 'Issues / notes', render: (c) => <span className="line-clamp-2 text-ink-3">{c.issues_notes ?? ''}</span>, hideOnMobile: true },
+      { key: 'notes', header: 'Notes', render: (c) => <span className="line-clamp-2 text-ink-3">{c.issues_notes ?? ''}</span>, hideOnMobile: true },
     ],
     csv: () => [
       { header: 'Day', value: (c) => c.day_no },
-      { header: 'Date', value: (c) => sheetDate(c.check_date) },
-      ...CHECKS.map((k) => ({
-        header: k.label,
-        value: (c: ChecklistEntry) => {
-          const v = c[k.key as keyof ChecklistEntry] as string | null;
-          return [...CHECK_OPTIONS, ...YES_NO].find((o) => o.value === v)?.label ?? '';
-        },
-      })),
-      { header: 'Run log rows today', value: (c) => rowsFor(c) },
+      { header: 'Date', value: (c) => c.check_date },
+      ...CHECKS.flatMap((k) => [
+        { header: k.label, value: (c: ChecklistEntry) => label(c[k.key as keyof ChecklistEntry] as string | null) },
+        ...(CHECK_EXTRAS[k.key] ?? []).map((f) => ({ header: f.label, value: (c: ChecklistEntry) => c[f.name as keyof ChecklistEntry] })),
+      ]),
+      { header: 'Run log rows that day', value: (c) => rowsFor(c) },
       { header: 'Checks done', value: (c) => checksDone(c) },
-      { header: 'Issues / notes', value: (c) => c.issues_notes },
+      { header: 'Notes', value: (c) => c.issues_notes },
     ],
   };
 }

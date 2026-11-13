@@ -15,8 +15,10 @@ import { PREVIEW } from '@/lib/preview';
 const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Today', icon: 'dashboard' },
   { to: '/run-log', label: 'Run log', icon: 'report' },
+  { to: '/progress', label: 'Progress', icon: 'run' },
   { to: '/checklist', label: 'Daily checklist', icon: 'validation' },
   { to: '/schedule', label: 'Schedule', icon: 'schedule' },
+  { to: '/captures', label: 'Captures', icon: 'capture' },
   { to: '/device-map', label: 'Device map', icon: 'config' },
   { to: '/devices', label: 'Device tracker', icon: 'device' },
 ];

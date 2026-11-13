@@ -52,6 +52,8 @@ export interface Device extends RecordMeta {
   mac_identifier: string | null;
   recorded_status: RecordedStatus;
   status_recorded_at: ISOTimestamp | null;
+  /** Device map code of this device, if it has one */
+  map_code: string | null;
   notes: string | null;
 }
 
@@ -76,18 +78,39 @@ export interface DeviceMapEntry extends RecordMeta {
   notes: string | null;
 }
 
+export type DayType = 'weekday' | 'saturday' | 'sunday';
+export type ScheduleMethod = 'in_person' | 'app_mobile_data' | 'voice' | 'physical_switch';
+
+/** Planned activity of the 14-day benign run. `code` is SCH-001 … */
+export interface ActivitySchedule extends RecordMeta {
+  day_type: DayType;
+  planned_time: string; // HH:MM:SS
+  activity_key: string;
+  description: string;
+  device_codes: string[];
+  method: ScheduleMethod;
+  notes: string | null;
+  sort_order: number;
+  active: boolean;
+  effective_from: ISODate;
+}
+
 /** "Run log" tab. `code` is the Event ID (E0001 …). */
 export interface RunLogEntry extends RecordMeta {
   event_date: ISODate;
-  start_time: string;
+  start_time: string; // HH:MM:SS
   end_time: string | null;
+  /** first of device_codes */
   device_code: string;
+  device_codes: string[];
   device_name: string;
   action: string;
   method: string | null;
   scripted: boolean | null;
   alexa_query_no: number | null;
-  operator_id: UUID | null;
+  operator_id: UUID;
+  schedule_id: UUID | null;
+  activity_key: string | null;
   notes: string | null;
 }
 
@@ -106,7 +129,38 @@ export interface ChecklistEntry extends RecordMeta {
   unknown_device: 'yes' | 'no' | null;
   telemetry_ok: CheckValue;
   backup_copied: CheckValue;
+  monitor_wifi_off: CheckValue;
+  files_corrected: CheckValue;
+  files_pass: number | null;
+  files_warn: number | null;
+  files_skip: number | null;
+  drops_count: number | null;
+  backup_location: string | null;
+  rain_plate_dried: CheckValue;
+  soil_pot_ok: CheckValue;
   issues_notes: string | null;
+}
+
+/** One hourly capture file (only the columns the website shows). */
+export interface Capture extends RecordMeta {
+  filename: string;
+  started_at: ISOTimestamp;
+  stopped_at: ISOTimestamp;
+  traffic_class: 'benign' | 'attack';
+  phase_code: string;
+  corr_duration_min: number | null;
+  corr_packets: number | null;
+  exchanges_used: number | null;
+  exchanges_per_min: number | null;
+  max_gap_s: number | null;
+  offset_min_ms: number | null;
+  offset_max_ms: number | null;
+  drift_ppm: number | null;
+  residual_median_ms: number | null;
+  residual_max_ms: number | null;
+  correction_status: string | null;
+  correction_warnings: string | null;
+  correction_imported_at: ISOTimestamp | null;
 }
 
 export interface AuditEvent {

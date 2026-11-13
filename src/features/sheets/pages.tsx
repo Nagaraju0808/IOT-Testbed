@@ -1,31 +1,39 @@
-import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/Badge';
-import { LinkButton } from '@/components/ui/Button';
-import { Card, PageHeader } from '@/components/ui/Layout';
+import { Button, LinkButton } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { Card, Mono, PageHeader } from '@/components/ui/Layout';
 import { ErrorState, LoadingBlock } from '@/components/ui/States';
 import { useRows } from '@/hooks/useData';
 import { useLookups } from '@/hooks/useLookups';
 import { ResourceDetailPage } from '@/features/resources/ResourceDetailPage';
+import { ResourceForm } from '@/features/resources/ResourceForm';
 import { ResourceListPage } from '@/features/resources/ResourceListPage';
-import type { ChecklistEntry, RunLogEntry } from '@/types/db';
+import type { ActivitySchedule, ChecklistEntry, DayType, Device, RunLogEntry } from '@/types/db';
 import { formatDate, todayInTz, tzLabel } from '@/utils/time';
 import {
-  ALEXA_NOTE, ALEXA_QUERIES, CHECKLIST_COMMANDS, CHECKS, HOW_TO_USE, SCHEDULE_CODES, SCHEDULE_NOTE, WEEKDAYS, WEEKLY_SCHEDULE,
+  ACTIVITY_DURATION_MIN, ALEXA_NOTE, ALEXA_QUERIES, CHECKLIST_COMMANDS, CHECKS, HOW_TO_USE, SCHEDULE_CODES, SCHEDULE_NOTE, SMOKE_TEST_KEY, WEEKDAYS,
   nextAlexaQueries, weekdayIndex,
 } from './data';
-import { CHECK_KEYS, checklistDef, checksDone, deviceDef, deviceMapDef, runLogDef } from './defs';
-import { activityWindow, minutesOf, slotStatuses, type SlotStatus } from './today';
+import { CHECK_KEYS, checklistDef, checksDone, deviceDef, deviceMapDef, methodLabel, nowHms, runLogDef, scheduleDef } from './defs';
+import { lastQueryNo, NoteDialog, UnscriptedDialog, useLogActions } from './logging';
+import { activityWarnings, RunStartForm, runDayLabel } from './run';
+import { dayTypeOf, minutesOf, nextSlot, runProgress, scheduleFor, slotsFor, type Slot } from './today';
 
-const nowHmIn = (tz: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+export { ProgressPage } from './run';
+export { CapturesPage } from './captures';
+
 const fmtMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 
-/** Last Alexa query number logged (most recent first). */
-function lastQueryNo(rows: RunLogEntry[]): number | null {
-  const withQuery = rows
-    .filter((r) => r.alexa_query_no && !r.deleted_at)
-    .sort((a, b) => `${b.event_date}${b.start_time}`.localeCompare(`${a.event_date}${a.start_time}`));
-  return withQuery[0]?.alexa_query_no ?? null;
+/** Re-render every second (the Today page shows a live clock and states). */
+function useNow(ms = 1000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
 }
 
 function NextAlexa({ rows }: { rows: RunLogEntry[] }) {
@@ -47,56 +55,122 @@ function NextAlexa({ rows }: { rows: RunLogEntry[] }) {
 }
 
 /**
- * Signature element: today's activity window with each planned slot as a
- * tick and each logged run-log row as a dot. A slot with no row is drawn
+ * Signature element: the day's activity window with each planned activity
+ * as a tick and each logged run-log row as a dot. A missed activity is drawn
  * in the negative colour; the now line is the accent.
  */
-function PlannedVsLogged({ date, slots, rows, nowHm }: { date: string; slots: SlotStatus[]; rows: RunLogEntry[]; nowHm: string }) {
-  const { start, end } = activityWindow(date);
+function PlannedVsLogged({ slots, rows, now }: { slots: Slot[]; rows: RunLogEntry[]; now: number }) {
+  const start = Math.min(9 * 60, ...slots.map((s) => minutesOf(s.time)));
+  const end = Math.max(17 * 60, ...slots.map((s) => minutesOf(s.time) + 15));
   const W = 1000;
   const x = (m: number) => ((Math.min(Math.max(m, start), end) - start) / (end - start)) * W;
-  const now = minutesOf(nowHm);
   const hours: number[] = [];
   for (let h = Math.ceil(start / 60); h * 60 <= end; h += 1) hours.push(h * 60);
-  const live = rows.filter((r) => r.event_date === date && !r.deleted_at);
   return (
     <figure className="m-0">
-      <svg viewBox={`0 0 ${W} 74`} preserveAspectRatio="none" className="h-[74px] w-full" role="img" aria-label={`Planned slots and logged events from ${fmtMin(start)} to ${fmtMin(end)}`}>
+      <svg viewBox={`0 0 ${W} 74`} preserveAspectRatio="none" className="h-[74px] w-full" role="img" aria-label={`Planned activities and logged events from ${fmtMin(start)} to ${fmtMin(end)}`}>
         <line x1="0" x2={W} y1="56" y2="56" stroke="#2b2b2e" strokeWidth="1" vectorEffect="non-scaling-stroke" />
         {hours.map((h) => (
           <line key={h} x1={x(h)} x2={x(h)} y1="52" y2="56" stroke="#3a3a3e" vectorEffect="non-scaling-stroke" />
         ))}
         {slots.map((s) => (
-          <line
-            key={s.time}
-            x1={x(minutesOf(s.time))}
-            x2={x(minutesOf(s.time))}
-            y1="8"
-            y2="26"
-            stroke={s.state === 'missed' ? '#e5566f' : '#6d6e73'}
-            strokeWidth={s.state === 'missed' ? 2 : 1}
-            vectorEffect="non-scaling-stroke"
-          />
+          <line key={s.schedule.id} x1={x(minutesOf(s.time))} x2={x(minutesOf(s.time))} y1="8" y2="26" stroke={s.state === 'missed' ? '#e5566f' : '#6d6e73'} strokeWidth={s.state === 'missed' ? 2 : 1} vectorEffect="non-scaling-stroke" />
         ))}
-        {live.map((r) => (
-          <circle key={r.id} cx={x(minutesOf(r.start_time))} cy="40" r="3.2" fill="#2ee6c8" />
+        {rows.map((r) => (
+          <circle key={r.id} cx={x(minutesOf(r.start_time))} cy="40" r="3.2" fill={r.scripted === false ? '#d9a441' : '#2ee6c8'} />
         ))}
         {now > start && now < end && <line x1={x(now)} x2={x(now)} y1="2" y2="56" stroke="#2ee6c8" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
       </svg>
       <div className="relative mt-1 h-4 text-xs text-muted" aria-hidden="true">
-        {hours.filter((_, i) => i % 2 === 0 || hours.length <= 6).map((h) => (
+        {hours.filter((_, i) => i % 2 === 0).map((h) => (
           <span key={h} className="absolute -translate-x-1/2 font-mono first:translate-x-0 last:-translate-x-full" style={{ left: `${(x(h) / W) * 100}%` }}>
             {fmtMin(h)}
           </span>
         ))}
       </div>
       <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
-        <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-px bg-[#6d6e73]" /> Planned slot</span>
-        <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-[2px] bg-negative" /> Slot with no log row</span>
-        <span className="flex items-center gap-1.5"><span className="inline-block h-1.5 w-1.5 rounded-full bg-accent" /> Logged event</span>
-        <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-px bg-accent" /> Now ({nowHm})</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-px bg-[#6d6e73]" /> Planned</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-[2px] bg-negative" /> Missed</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block h-1.5 w-1.5 rounded-full bg-accent" /> Logged</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block h-1.5 w-1.5 rounded-full bg-warning" /> Unscripted</span>
       </figcaption>
     </figure>
+  );
+}
+
+const STATE_LABEL: Record<Slot['state'], string> = { logged: 'Logged', partial: 'Partly logged', missed: 'Missed', due: 'Now', later: '' };
+
+/** One planned activity: what to do, its devices, its logged rows and the buttons. */
+function SlotRow({ slot, isNext, date, log, onNote }: { slot: Slot; isNext: boolean; date: string; log: ReturnType<typeof useLogActions>; onNote: (r: RunLogEntry) => void }) {
+  const s = slot.schedule;
+  const timed = ACTIVITY_DURATION_MIN[s.activity_key];
+  const smoke = weekdayIndex(date) === 2 && s.description.toLowerCase().includes('smoke test');
+  // later activities get no button, so a mis-tap on a phone cannot log the wrong one
+  const remaining = slot.state === 'later' && !isNext ? 0 : slot.expected - slot.rows.length;
+  const tone = slot.state === 'missed' ? 'danger' : slot.state === 'partial' ? 'amber' : slot.state === 'logged' ? 'accent' : 'neutral';
+  return (
+    <li className={`flex flex-col gap-2 border-t border-rule py-3 ${isNext ? 'rounded-md bg-hover px-3 shadow-[inset_2px_0_0_#2ee6c8]' : ''} ${slot.state === 'later' && !isNext ? 'text-ink-3' : ''}`}>
+      <div className="flex items-baseline gap-3">
+        <span className="w-12 flex-none font-mono text-[15px]">{slot.time}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] leading-snug">{s.description}</span>
+          <span className="mt-0.5 block font-mono text-xs text-muted">
+            {s.device_codes.join(' ')} · {methodLabel(s.method)}
+            {timed ? ` · ${timed} min` : ''}
+          </span>
+          {s.notes && <span className="mt-0.5 block text-xs text-ink-3">{s.notes}</span>}
+        </span>
+        {isNext && slot.state === 'later' ? <Badge tone="accent">Next</Badge> : STATE_LABEL[slot.state] && <Badge tone={tone}>{STATE_LABEL[slot.state]}</Badge>}
+      </div>
+
+      {slot.rows.length > 0 && (
+        <ul className="flex flex-col gap-1.5 pl-[60px]">
+          {slot.rows.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]">
+              <Link to={`/run-log/${r.id}`} className="font-mono no-underline">
+                {r.start_time.slice(0, 8)}
+                {r.end_time ? `–${r.end_time.slice(0, 8)}` : ''}
+              </Link>
+              <span className="text-muted">
+                {r.code}
+                {r.alexa_query_no ? ` · query #${r.alexa_query_no}` : ''}
+                {r.notes ? ` · ${r.notes}` : ''}
+              </span>
+              <span className="ml-auto flex gap-2">
+                {timed && !r.end_time && (
+                  <Button size="sm" variant="primary" loading={log.busy === `end:${r.id}`} onClick={() => log.endNow(r)}>
+                    End now
+                  </Button>
+                )}
+                <Button size="sm" onClick={() => onNote(r)}>
+                  {r.notes ? 'Edit note' : 'Note'}
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {(remaining > 0 || smoke) && (
+        <div className="flex flex-wrap gap-2 pl-[60px]">
+          {remaining > 0 && (
+            <Button
+              variant={isNext || slot.state === 'due' ? 'primary' : 'ghost'}
+              className="min-h-10 flex-1 sm:flex-none"
+              loading={log.busy === `log:${s.id}:false`}
+              onClick={() => log.logSlot(s)}
+            >
+              {slot.rows.length ? `Log query ${slot.rows.length + 1} of ${slot.expected}` : slot.state === 'missed' ? 'Log it (late)' : 'Log it'}
+            </Button>
+          )}
+          {smoke && (
+            <Button className="min-h-10 flex-1 sm:flex-none" loading={log.busy === `log:${s.id}:true`} onClick={() => log.logSlot(s, true)}>
+              Log smoke test
+            </Button>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -104,33 +178,32 @@ function PlannedVsLogged({ date, slots, rows, nowHm }: { date: string; slots: Sl
 
 export function TodayPage() {
   const lk = useLookups();
-  const runLog = useRows<RunLogEntry>('run_log', { orderBy: 'event_date', limit: 3000 });
+  const runLog = useRows<RunLogEntry>('run_log', { orderBy: 'event_date', limit: 10000 });
   const checklists = useRows<ChecklistEntry>('daily_checklist', { orderBy: 'check_date', limit: 60 });
-  const today = todayInTz(lk.tz);
-  const nowHm = nowHmIn(lk.tz);
+  const now = useNow();
+  const [noteRow, setNoteRow] = useState<RunLogEntry | null>(null);
+  const [unscripted, setUnscripted] = useState(false);
+  const rows = useMemo(() => runLog.data ?? [], [runLog.data]);
+  const log = useLogActions(lk, rows);
+  const today = todayInTz(lk.tz, now);
+  const hms = nowHms(lk.tz, now);
 
   if (runLog.isLoading || checklists.isLoading || lk.isLoading) return <LoadingBlock />;
   if (runLog.error) return <ErrorState error={runLog.error} onRetry={() => runLog.refetch()} />;
 
-  const rows = runLog.data ?? [];
-  const todays = rows.filter((r) => r.event_date === today && !r.deleted_at);
+  const todays = rows.filter((r) => r.event_date === today && !r.deleted_at).sort((a, b) => a.start_time.localeCompare(b.start_time));
   const checklist = (checklists.data ?? []).find((c) => c.check_date === today);
-  const slots = slotStatuses(today, rows, nowHm);
-  const due = slots.filter((s) => s.state === 'logged' || s.state === 'missed');
+  const slots = slotsFor(today, lk.schedule, rows, hms);
+  const next = nextSlot(slots, hms);
+  const due = slots.filter((s) => s.state !== 'later' && s.state !== 'due');
   const logged = due.filter((s) => s.state === 'logged').length;
   const missed = slots.filter((s) => s.state === 'missed');
-  const next = slots.find((s) => s.state === 'now' || s.state === 'later');
-  const last = [...todays].sort((a, b) => b.start_time.localeCompare(a.start_time))[0];
+  const unscriptedToday = todays.filter((r) => r.scripted === false);
+  const smokeToday = todays.filter((r) => r.activity_key === SMOKE_TEST_KEY);
   const day = WEEKDAYS[weekdayIndex(today)];
-  const isSunday = weekdayIndex(today) === 6;
-
-  const finding = isSunday
-    ? 'Sunday is idle all day: log only unscripted events.'
-    : [
-        next ? `Next: ${next.time} ${next.task}` : 'No more scheduled activities today',
-        due.length ? `${logged} of ${due.length} slots so far have a log row` : 'No slot is due yet',
-        missed.length ? `${missed.map((m) => `${m.time} ${m.task}`).join(', ')} ${missed.length === 1 ? 'has' : 'have'} none` : '',
-      ].filter(Boolean).join(' · ');
+  const dayType = dayTypeOf(today);
+  const { activities } = runProgress(lk.run, lk.schedule, rows, today, hms);
+  const warnings = lk.run.start ? activityWarnings(activities) : [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -138,26 +211,46 @@ export function TodayPage() {
         <div className="min-w-0 flex-1">
           <h1 className="text-[22px] font-semibold tracking-[-0.01em] md:text-[26px]">Today</h1>
           <p className="mt-1 text-sm text-ink-3">
-            {day} {formatDate(today)} · {tzLabel(lk.tz)}
+            {day} {formatDate(today)} · <span className={lk.run.start ? 'text-ink' : ''}>{runDayLabel(lk.run, today)}</span>
           </p>
-          <p className={`mt-2 text-sm ${missed.length ? 'text-ink' : 'text-ink-2'}`}>{finding}</p>
+          <p className="mt-2 font-mono text-[28px] leading-none tracking-[-0.02em]" aria-live="off">
+            {hms} <span className="text-sm tracking-normal text-muted">{tzLabel(lk.tz)}</span>
+          </p>
         </div>
-        <LinkButton to={checklist ? `/checklist/${checklist.id}` : `/checklist?new=1&check_date=${today}`} icon="validation">
-          {checklist ? "Today's checklist" : "Start today's checklist"}
-        </LinkButton>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" icon="plus" className="min-h-10 flex-1 md:flex-none" onClick={() => setUnscripted(true)}>
+            Log unscripted event
+          </Button>
+          <LinkButton to={checklist ? `/checklist/${checklist.id}` : `/checklist?new=1&check_date=${today}`} icon="validation" className="min-h-10 flex-1 md:flex-none">
+            {checklist ? "Today's checklist" : 'Start checklist'}
+          </LinkButton>
+        </div>
       </header>
 
-      {/* the answer figure leads; the rest are its siblings at the smaller size */}
+      {!lk.run.start && (
+        <Card title="Set the start of the 14-day run">
+          <RunStartForm lk={lk} />
+        </Card>
+      )}
+
+      {warnings.length > 0 && (
+        <Link to="/progress" className="card flex items-start gap-3 p-4 text-sm no-underline hover:bg-hover">
+          <Badge tone="amber">Behind</Badge>
+          <span className="min-w-0 flex-1 text-ink-2">{warnings.slice(0, 3).join(' · ')}{warnings.length > 3 ? ` · +${warnings.length - 3} more` : ''}</span>
+          <span className="text-[13px] text-muted">Progress</span>
+        </Link>
+      )}
+
       <section aria-label="Today in figures" className="card grid grid-cols-2 md:grid-cols-4">
         {[
-          { label: 'Slots logged', value: due.length ? `${logged}` : '0', unit: due.length ? `/ ${due.length} due` : '', lead: true },
-          { label: 'Events today', value: String(todays.length), unit: '' },
+          { label: 'Activities logged', value: `${logged}`, unit: `/ ${due.length} due`, lead: true },
+          { label: 'Missed', value: String(missed.length), unit: '', bad: missed.length > 0 },
+          { label: 'Events today', value: String(todays.length), unit: unscriptedToday.length ? `${unscriptedToday.length} unscripted` : '' },
           { label: 'Checks done', value: String(checklist ? checksDone(checklist) : 0), unit: `/ ${CHECK_KEYS.length}` },
-          { label: 'Last event', value: last ? last.start_time.slice(0, 8) : '—', unit: last ? last.device_code : '' },
         ].map((k, i) => (
           <div key={k.label} className={`flex flex-col gap-1 p-4 md:p-6 ${i % 2 ? 'border-l border-line' : ''} ${i === 2 ? 'border-t border-line md:border-l md:border-t-0' : ''} ${i === 3 ? 'border-t border-line md:border-t-0' : ''}`}>
             <span className="text-[13px] text-muted">{k.label}</span>
-            <span className={`font-mono tracking-[-0.02em] ${k.lead ? 'text-[30px] leading-9' : 'text-xl leading-9'}`}>
+            <span className={`font-mono tracking-[-0.02em] ${k.lead ? 'text-[30px] leading-9' : 'text-xl leading-9'} ${k.bad ? 'text-negative' : ''}`}>
               {k.value}
               {k.unit && <span className="ml-1.5 text-[13px] tracking-normal text-muted">{k.unit}</span>}
             </span>
@@ -166,38 +259,34 @@ export function TodayPage() {
       </section>
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <section className="card flex min-w-0 flex-col gap-5 p-4 md:p-6">
+        <section className="card flex min-w-0 flex-col gap-4 p-4 md:p-6" aria-labelledby="plan-h">
           <div className="flex flex-wrap items-baseline gap-3">
-            <h2 className="flex-1 text-base font-semibold">Planned vs logged · {day}</h2>
+            <h2 id="plan-h" className="flex-1 text-base font-semibold">
+              {dayType === 'weekday' ? 'Weekday' : dayType === 'saturday' ? 'Saturday' : 'Sunday'} activities
+            </h2>
             <Link to="/schedule" className="text-[13px] text-muted no-underline hover:text-ink">
-              Full week
+              Schedule
             </Link>
           </div>
-          {isSunday || slots.length === 0 ? (
-            <p className="text-sm text-ink-2">No scheduled activities today. Log only unscripted events (power cut, reboot, visitor).</p>
+          {slots.length === 0 ? (
+            <p className="text-sm text-ink-2">No planned activities today: idle all day. Log only unscripted events (power cut, reboot, visitor).</p>
           ) : (
             <>
-              <PlannedVsLogged date={today} slots={slots} rows={rows} nowHm={nowHm} />
-              <ol className="gap-x-8 xl:columns-2">
+              <PlannedVsLogged slots={slots} rows={todays} now={minutesOf(hms)} />
+              <p className="text-[13px] text-ink-3">
+                {next ? (
+                  <>
+                    Next: <span className="font-mono text-ink">{next.time}</span> {next.schedule.description}
+                  </>
+                ) : (
+                  'No more planned activities today. 17:00–09:00 is idle.'
+                )}
+                {missed.length > 0 && <span className="text-negative"> · {missed.length} missed</span>}
+                {smokeToday.length > 0 && ' · smoke test logged'}
+              </p>
+              <ol className="flex flex-col">
                 {slots.map((s) => (
-                  <li key={s.time} className={`grid break-inside-avoid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-3 border-t border-rule py-2 text-sm ${s.state === 'later' ? 'text-muted' : ''}`}>
-                    <span className="font-mono text-[13px] text-muted">{s.time}</span>
-                    <span className={`min-w-0 truncate ${s.state === 'now' ? 'sel justify-self-start' : ''}`}>{s.task}</span>
-                    <span className="justify-self-end text-[13px]">
-                      {s.state === 'logged' && (
-                        <span className="font-mono text-ink-3">
-                          {s.rows.length} row{s.rows.length === 1 ? '' : 's'}
-                          <span className="hidden sm:inline"> · {s.rows[0].start_time.slice(0, 8)}</span>
-                        </span>
-                      )}
-                      {s.state === 'missed' && <Badge tone="danger">No log row</Badge>}
-                      {s.state === 'now' && (
-                        <Link to="/run-log?new=1" className="text-accent no-underline hover:text-accent-soft">
-                          Log it now
-                        </Link>
-                      )}
-                    </span>
-                  </li>
+                  <SlotRow key={s.schedule.id} slot={s} isNext={s === next} date={today} log={log} onNote={setNoteRow} />
                 ))}
               </ol>
             </>
@@ -205,9 +294,26 @@ export function TodayPage() {
         </section>
 
         <div className="flex flex-col gap-6">
+          <Card title="Unscripted today" actions={<button type="button" className="text-[13px] text-accent hover:underline" onClick={() => setUnscripted(true)}>Log one</button>}>
+            {unscriptedToday.length === 0 ? (
+              <p className="text-sm text-muted">None so far.</p>
+            ) : (
+              <ul className="flex flex-col">
+                {unscriptedToday.map((r) => (
+                  <li key={r.id} className="flex flex-col gap-0.5 border-t border-rule py-2 text-[13px] first:border-t-0 first:pt-0">
+                    <Link to={`/run-log/${r.id}`} className="no-underline">
+                      <span className="font-mono">{r.start_time.slice(0, 8)}</span> · <span className="font-mono">{r.device_codes.join(' ')}</span> · {r.action}
+                    </Link>
+                    <span className="text-ink-3">{r.notes}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
           <Card title="Next Alexa queries" actions={<Link to="/schedule#alexa" className="text-[13px] text-muted no-underline hover:text-ink">All 12</Link>}>
             <NextAlexa rows={rows} />
-            <p className="text-xs text-muted">Continues after the last query # in the run log. {ALEXA_NOTE}</p>
+            <p className="text-xs text-muted">Log it on an ALEXA row fills the next query #. {ALEXA_NOTE}</p>
           </Card>
 
           <Card
@@ -224,19 +330,12 @@ export function TodayPage() {
                 return (
                   <li key={c.key} className="flex items-center gap-3 border-t border-rule py-2 text-[13px] first:border-t-0 first:pt-0">
                     <span className="min-w-0 flex-1 text-ink-2">{c.label}</span>
-                    {v === 'done' ? (
-                      <span className="text-ink">Done</span>
-                    ) : v === 'issue' ? (
-                      <Badge tone="danger">Issue</Badge>
-                    ) : v === 'not_done' ? (
-                      <span className="text-warning">Not done</span>
-                    ) : v === 'yes' ? (
-                      <Badge tone="danger">Yes</Badge>
-                    ) : v === 'no' ? (
-                      <span className="text-ink">No</span>
-                    ) : (
-                      <span className="text-muted">—</span>
-                    )}
+                    {v === 'done' ? <span className="text-ink">Done</span>
+                      : v === 'issue' ? <Badge tone="danger">Issue</Badge>
+                      : v === 'not_done' ? <span className="text-warning">Not done</span>
+                      : v === 'yes' ? <Badge tone="danger">Yes</Badge>
+                      : v === 'no' ? <span className="text-ink">No</span>
+                      : <span className="text-muted">—</span>}
                   </li>
                 );
               })}
@@ -244,56 +343,103 @@ export function TodayPage() {
           </Card>
         </div>
       </div>
+
+      <NoteDialog row={noteRow} onClose={() => setNoteRow(null)} />
+      <UnscriptedDialog open={unscripted} onClose={() => setUnscripted(false)} lk={lk} />
     </div>
   );
 }
 
 /* --------------------------------------------------------------- Schedule */
 
+const DAY_SECTIONS: { type: DayType; title: string; empty: string }[] = [
+  { type: 'weekday', title: 'Weekday · Monday to Friday', empty: 'No weekday activities.' },
+  { type: 'saturday', title: 'Saturday', empty: 'No Saturday activities.' },
+  { type: 'sunday', title: 'Sunday', empty: 'Idle all day: no activities.' },
+];
+
 export function SchedulePage() {
   const lk = useLookups();
-  const todayCol = weekdayIndex(todayInTz(lk.tz));
+  const navigate = useNavigate();
+  const [adding, setAdding] = useState(false);
+  const today = todayInTz(lk.tz);
+  const todayType = dayTypeOf(today);
+  if (lk.isLoading) return <LoadingBlock />;
+  const inForce = new Set(scheduleFor(today, lk.schedule).map((s) => s.id));
+  const byType = (t: DayType) =>
+    lk.schedule.filter((s) => !s.deleted_at && s.day_type === t).sort((a, b) => a.planned_time.localeCompare(b.planned_time) || a.sort_order - b.sort_order);
+
+  const row = (s: ActivitySchedule) => (
+    <tr key={s.id} className={`cursor-pointer border-t border-rule hover:bg-hover ${s.active ? '' : 'text-muted'}`} onClick={() => navigate(`/schedule/${s.id}`)}>
+      <td className="whitespace-nowrap py-2.5 pl-3 pr-3 align-top font-mono">{s.planned_time.slice(0, 5)}</td>
+      <td className="py-2.5 pr-3 align-top">
+        <Link to={`/schedule/${s.id}`} className="no-underline" onClick={(e) => e.stopPropagation()}>
+          {s.description}
+        </Link>
+        <span className="mt-0.5 block font-mono text-xs text-muted md:hidden">
+          {s.activity_key} · {s.device_codes.join(' ')}
+        </span>
+        {s.notes && <span className="mt-0.5 block text-xs text-ink-3">{s.notes}</span>}
+        {!s.active && <span className="mt-0.5 block text-xs">Not active</span>}
+        {s.active && s.day_type === todayType && !inForce.has(s.id) && <span className="mt-0.5 block text-xs text-warning">From {formatDate(s.effective_from)}</span>}
+      </td>
+      <td className="hidden py-2.5 pr-3 align-top font-mono text-[13px] font-medium md:table-cell">{s.activity_key}</td>
+      <td className="hidden py-2.5 pr-3 align-top font-mono text-[13px] text-ink-3 md:table-cell">{s.device_codes.join(' ')}</td>
+      <td className="hidden whitespace-nowrap py-2.5 pr-3 align-top text-[13px] text-ink-3 lg:table-cell">{methodLabel(s.method)}</td>
+    </tr>
+  );
+
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Schedule" eyebrow="Weekly activity schedule — repeat for both weeks">
-        {SCHEDULE_NOTE}
+      <PageHeader
+        title="Schedule"
+        eyebrow="Planned activities of the 14-day benign run"
+        actions={
+          <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
+            Add activity
+          </Button>
+        }
+      >
+        {SCHEDULE_NOTE} Every edit asks for a reason and keeps the old values.
       </PageHeader>
 
-      <section className="card overflow-x-auto p-2 md:p-4" aria-label="Weekly schedule">
-        <table className="w-full min-w-[820px] border-collapse text-[13px]">
-          <thead>
-            <tr>
-              <th className="px-3 py-2.5 text-left text-xs font-normal text-muted">Time</th>
-              {WEEKDAYS.map((d, i) => (
-                <th key={d} className="px-3 py-2.5 text-left text-xs font-normal">
-                  <span className={i === todayCol ? 'sel text-ink' : 'text-muted'}>
-                    {d}
-                    {i === todayCol ? ' · today' : ''}
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {WEEKLY_SCHEDULE.map((r) => (
-              <tr key={r.time} className="border-t border-rule">
-                <td className="whitespace-nowrap px-3 py-2 font-mono text-muted">{r.time}</td>
-                {r.days.map((cell, i) => (
-                  <td key={i} className={`px-3 py-2 ${i === todayCol ? 'bg-hover' : ''} ${!cell || cell.startsWith('IDLE') ? 'text-muted' : 'text-ink-2'}`}>
-                    {cell || <span className="text-[#5a5b60]">—</span>}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      {DAY_SECTIONS.map((d) => {
+        const list = byType(d.type);
+        return (
+          <section key={d.type} className="card p-2 md:p-4" aria-labelledby={`sch-${d.type}`}>
+            <h2 id={`sch-${d.type}`} className="flex items-baseline gap-3 px-3 pb-2 pt-1 text-base font-semibold">
+              <span className={d.type === todayType ? 'sel' : ''}>{d.title}</span>
+              <span className="text-[13px] font-normal text-muted">
+                {list.length} activit{list.length === 1 ? 'y' : 'ies'}
+                {d.type === todayType ? ' · today' : ''}
+              </span>
+            </h2>
+            {list.length === 0 ? (
+              <p className="px-3 pb-2 text-sm text-ink-3">{d.empty}</p>
+            ) : (
+              <table className="w-full border-collapse text-sm">
+                <thead className="sr-only md:not-sr-only">
+                  <tr className="text-left text-xs text-muted">
+                    <th className="py-2 pl-3 pr-3 font-normal">Time</th>
+                    <th className="py-2 pr-3 font-normal">What to do</th>
+                    <th className="hidden py-2 pr-3 font-normal md:table-cell">Activity</th>
+                    <th className="hidden py-2 pr-3 font-normal md:table-cell">Devices</th>
+                    <th className="hidden py-2 pr-3 font-normal lg:table-cell">Method</th>
+                  </tr>
+                </thead>
+                <tbody>{list.map(row)}</tbody>
+              </table>
+            )}
+            {d.type !== 'sunday' && <p className="px-3 pt-2 text-xs text-muted">17:00–09:00: idle.</p>}
+          </section>
+        );
+      })}
 
       <div className="flex flex-col gap-6">
         <Card title="Codes">
           <dl className="gap-x-10 lg:columns-2">
             {SCHEDULE_CODES.map(([code, text]) => (
-              <div key={code} className="grid break-inside-avoid gap-1 border-t border-rule py-2.5 text-sm sm:grid-cols-[130px_1fr] sm:gap-4">
+              <div key={code} className="grid break-inside-avoid gap-1 border-t border-rule py-2.5 text-sm sm:grid-cols-[150px_1fr] sm:gap-4">
                 <dt className="font-medium">{code}</dt>
                 <dd className="m-0 text-ink-2">{text}</dd>
               </div>
@@ -314,9 +460,15 @@ export function SchedulePage() {
           <p className="text-xs text-muted">{ALEXA_NOTE}</p>
         </Card>
       </div>
+
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Add activity" wide>
+        {adding && <ResourceForm def={scheduleDef} lk={lk} original={null} onCancel={() => setAdding(false)} onSaved={(r) => navigate(`/schedule/${r.id}`)} />}
+      </Dialog>
     </div>
   );
 }
+
+export const ScheduleDetail = () => <ResourceDetailPage def={scheduleDef} />;
 
 /* ------------------------------------------------------------------- Help */
 
@@ -353,13 +505,43 @@ export function HelpPage() {
 
 export const DeviceTrackerPage = () => <ResourceListPage def={deviceDef} />;
 export const DeviceTrackerDetail = () => <ResourceDetailPage def={deviceDef} />;
-export const DeviceMapPage = () => <ResourceListPage def={deviceMapDef} />;
 export const DeviceMapDetail = () => <ResourceDetailPage def={deviceMapDef} />;
 export const RunLogPage = () => <ResourceListPage def={runLogDef} />;
 export const RunLogDetail = () => <ResourceDetailPage def={runLogDef} allowRemove={false} />;
 
+/** Device map, with a check that the Device tracker has the same IP and firmware. */
+export function DeviceMapPage() {
+  const devices = useRows<Device>('devices', { orderBy: 'serial_no', ascending: true });
+  return (
+    <ResourceListPage
+      def={deviceMapDef}
+      above={(map) => {
+        const issues: string[] = [];
+        for (const m of map) {
+          if (m.deleted_at) continue;
+          for (const d of (devices.data ?? []).filter((x) => x.map_code === m.code && !x.deleted_at)) {
+            if (m.ip && /^\d+\.\d+\.\d+\.\d+$/.test(m.ip) && d.ip_identifier && !d.ip_identifier.includes(m.ip)) issues.push(`${m.code}: Device map IP ${m.ip}, Device tracker ${d.code} has ${d.ip_identifier}`);
+            if (m.firmware && d.firmware_version && m.firmware !== d.firmware_version) issues.push(`${m.code}: Device map firmware ${m.firmware}, Device tracker ${d.code} has ${d.firmware_version}`);
+          }
+        }
+        if (!devices.data) return null;
+        return issues.length ? (
+          <div role="status" className="card flex flex-col gap-1 p-4 text-sm">
+            <span className="font-medium text-warning">Device map and Device tracker disagree</span>
+            {issues.map((i) => (
+              <Mono key={i} className="text-ink-2">{i}</Mono>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[13px] text-muted">Device map and Device tracker agree on IP and firmware for every linked device.</p>
+        );
+      }}
+    />
+  );
+}
+
 function useChecklistDef() {
-  const runLog = useRows<RunLogEntry>('run_log', { orderBy: 'event_date', limit: 5000 });
+  const runLog = useRows<RunLogEntry>('run_log', { orderBy: 'event_date', limit: 10000 });
   return useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of runLog.data ?? []) if (!r.deleted_at) counts.set(r.event_date, (counts.get(r.event_date) ?? 0) + 1);
@@ -391,4 +573,3 @@ export function ChecklistDetail() {
   const def = useChecklistDef();
   return <ResourceDetailPage def={def} />;
 }
-

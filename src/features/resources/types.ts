@@ -15,7 +15,8 @@ export type FieldType =
   | 'time' // HH:MM:SS
   | 'select'
   | 'member' // team_members.user_id
-  | 'ref'; // a value from another list, see refTable
+  | 'ref' // a value from another list, see refTable
+  | 'codes'; // several Device map codes (text[])
 
 export interface FieldDef {
   name: string;
@@ -24,7 +25,7 @@ export interface FieldDef {
   required?: boolean | ((v: Values) => boolean);
   options?: Option[] | ((lk: Lookups, v: Values) => Option[]);
   /** list used by 'ref' fields */
-  refTable?: 'device_map' | 'team_members';
+  refTable?: 'device_map' | 'team_members' | 'activity_schedule';
   help?: ReactNode;
   placeholder?: string;
   mono?: boolean;
@@ -70,6 +71,8 @@ export interface ResourceDef<T extends { id: string; code: string }> {
   describe: (row: T, lk: Lookups) => string;
   /** extra validation (field -> message). The database validates again. */
   validate?: (v: Values, lk: Lookups, original: T | null) => Record<string, string>;
+  /** edits must give a reason (sent as change_reason, kept in the history) */
+  reasonOnEdit?: boolean;
   /** context panel shown beside the History card */
   aside?: (row: T, lk: Lookups) => ReactNode;
   /** extra overview content */

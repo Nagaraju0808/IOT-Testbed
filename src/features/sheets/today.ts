@@ -1,54 +1,185 @@
 /**
- * Planned vs logged: which run-log rows belong to which schedule slot.
- * A slot owns the rows whose start time falls between its time and the next
- * slot's time (the last slot runs to the end of the activity window).
- * Pure functions, unit-tested.
+ * The 14-day run in pure functions (unit-tested): which schedule rows apply
+ * on a date, whether each planned activity was logged or missed, which day
+ * of the run it is, and the progress per day and per activity type.
+ *
+ * A run-log row belongs to a planned activity through its schedule_id.
+ * A planned activity with no row 15 minutes after its planned time is missed.
  */
-import type { RunLogEntry } from '@/types/db';
-import { slotsFor } from './data';
+import type { ActivitySchedule, DayType, RunLogEntry } from '@/types/db';
+import { addDays, daysBetween } from '@/utils/time';
+import { ROWS_PER_SLOT, SMOKE_TEST_KEY, weekdayIndex } from './data';
 
-export type SlotState = 'logged' | 'missed' | 'now' | 'later';
+export const MISSED_AFTER_MIN = 15;
 
-export interface SlotStatus {
+export type SlotState = 'logged' | 'partial' | 'missed' | 'due' | 'later';
+
+export interface Slot {
+  schedule: ActivitySchedule;
   time: string; // HH:MM
-  task: string;
   rows: RunLogEntry[];
+  expected: number;
   state: SlotState;
 }
 
-const toMin = (t: string) => {
-  const [h, m] = t.split(':').map(Number);
-  return h * 60 + (m || 0);
-};
-
-/** The day's activity window, from the first slot to the start of the idle period. */
-export function activityWindow(date: string): { start: number; end: number } {
-  const slots = slotsFor(date);
-  const idle = slots.find((s) => s.time.includes('–'));
-  const timed = slots.filter((s) => !s.time.includes('–'));
-  if (!timed.length) return { start: 9 * 60, end: 17 * 60 };
-  return { start: toMin(timed[0].time), end: idle ? toMin(idle.time.split('–')[0]) : toMin(timed[timed.length - 1].time) + 15 };
-}
-
-export function slotStatuses(date: string, rows: RunLogEntry[], nowHm: string): SlotStatus[] {
-  const timed = slotsFor(date).filter((s) => !s.time.includes('–') && !s.task.startsWith('IDLE'));
-  const { end } = activityWindow(date);
-  const now = toMin(nowHm);
-  const live = rows.filter((r) => r.event_date === date && !r.deleted_at);
-  return timed.map((s, i) => {
-    const from = toMin(s.time);
-    const to = i + 1 < timed.length ? toMin(timed[i + 1].time) : end;
-    const own = live.filter((r) => {
-      const t = toMin(r.start_time.slice(0, 5));
-      return t >= from && t < to;
-    });
-    const state: SlotState = own.length ? 'logged' : now >= to ? 'missed' : now >= from ? 'now' : 'later';
-    return { time: s.time, task: s.task, rows: own, state };
-  });
-}
-
-/** Minutes since the start of the day for a HH:MM[:SS] time. */
+/** HH:MM[:SS] -> minutes since midnight (fractional seconds). */
 export const minutesOf = (t: string) => {
   const [h, m, s] = t.split(':').map(Number);
   return h * 60 + (m || 0) + (s || 0) / 60;
 };
+
+export function dayTypeOf(date: string): DayType {
+  const i = weekdayIndex(date);
+  return i === 6 ? 'sunday' : i === 5 ? 'saturday' : 'weekday';
+}
+
+/**
+ * Schedule rows in force on a date: active, not removed, of the date's day
+ * type and effective on or before it. When two rows share a planned time,
+ * the one with the later effective_from wins.
+ */
+export function scheduleFor(date: string, rows: ActivitySchedule[]): ActivitySchedule[] {
+  const type = dayTypeOf(date);
+  const best = new Map<string, ActivitySchedule>();
+  for (const r of rows) {
+    if (r.deleted_at || !r.active || r.day_type !== type || r.effective_from > date) continue;
+    const t = r.planned_time.slice(0, 5);
+    const cur = best.get(t);
+    if (!cur || r.effective_from > cur.effective_from) best.set(t, r);
+  }
+  return [...best.values()].sort((a, b) => a.planned_time.localeCompare(b.planned_time) || a.sort_order - b.sort_order);
+}
+
+/** Planned activities of a date with their logged rows and state at `nowHms` (use '24:00' for a past day). */
+export function slotsFor(date: string, schedule: ActivitySchedule[], runLog: RunLogEntry[], nowHms: string): Slot[] {
+  const now = minutesOf(nowHms);
+  const live = runLog.filter((r) => r.event_date === date && !r.deleted_at && r.schedule_id);
+  return scheduleFor(date, schedule).map((s) => {
+    const rows = live
+      .filter((r) => r.schedule_id === s.id && r.activity_key !== SMOKE_TEST_KEY)
+      .sort((a, b) => a.start_time.localeCompare(b.start_time));
+    const expected = ROWS_PER_SLOT[s.activity_key] ?? 1;
+    const at = minutesOf(s.planned_time);
+    const state: SlotState =
+      rows.length >= expected ? 'logged'
+      : rows.length > 0 ? 'partial'
+      : now > at + MISSED_AFTER_MIN ? 'missed'
+      : now >= at ? 'due'
+      : 'later';
+    return { schedule: s, time: s.planned_time.slice(0, 5), rows, expected, state };
+  });
+}
+
+/** The slot to highlight: the first one still to do (due, partial and not past, or later). */
+export function nextSlot(slots: Slot[], nowHms: string): Slot | undefined {
+  const now = minutesOf(nowHms);
+  return slots.find((s) => s.state === 'due' || s.state === 'later' || (s.state === 'partial' && now <= minutesOf(s.time) + MISSED_AFTER_MIN));
+}
+
+/* ------------------------------------------------------------ run window */
+
+export interface RunSettings {
+  /** local start, YYYY-MM-DDTHH:MM, or null when not set */
+  start: string | null;
+  days: number;
+  target: number;
+}
+
+/** Day of the run (1 = start date) for a date, or null outside the run. */
+export function runDay(run: RunSettings, date: string): number | null {
+  if (!run.start) return null;
+  const n = daysBetween(run.start.slice(0, 10), date) + 1;
+  return n >= 1 && n <= run.days ? n : null;
+}
+
+export function runDates(run: RunSettings): string[] {
+  if (!run.start) return [];
+  const first = run.start.slice(0, 10);
+  return Array.from({ length: run.days }, (_, i) => addDays(first, i));
+}
+
+/* -------------------------------------------------------------- progress */
+
+export interface DayProgress {
+  day: number;
+  date: string;
+  planned: number;
+  logged: number;
+  missed: number;
+  open: number; // still to come (or due now)
+  unscripted: number;
+}
+
+export interface ActivityProgress {
+  key: string;
+  /** scripted run-log rows of this type so far */
+  logged: number;
+  /** rows planned up to now (missed ones included) */
+  plannedSoFar: number;
+  /** rows planned for the whole run */
+  plannedTotal: number;
+  /** rows still possible: logged + planned rows not yet due */
+  possible: number;
+  target: number | null;
+  status: 'done' | 'on_track' | 'behind' | 'cannot_reach' | 'no_target';
+}
+
+/**
+ * Progress of the run up to `today` at `nowHms`. Rows logged before the
+ * start, or after the last day, are not counted.
+ */
+export function runProgress(run: RunSettings, schedule: ActivitySchedule[], runLog: RunLogEntry[], today: string, nowHms: string) {
+  const dates = runDates(run);
+  const days: DayProgress[] = [];
+  const by = new Map<string, { logged: number; plannedSoFar: number; plannedTotal: number; pending: number }>();
+  const entry = (k: string) => {
+    let e = by.get(k);
+    if (!e) by.set(k, (e = { logged: 0, plannedSoFar: 0, plannedTotal: 0, pending: 0 }));
+    return e;
+  };
+  const inRun = new Set(dates);
+  const live = runLog.filter((r) => !r.deleted_at && inRun.has(r.event_date));
+
+  dates.forEach((date, i) => {
+    const past = date < today;
+    const future = date > today;
+    const slots = slotsFor(date, schedule, runLog, past ? '24:00' : future ? '00:00' : nowHms);
+    for (const s of slots) {
+      const e = entry(s.schedule.activity_key);
+      e.plannedTotal += s.expected;
+      if (s.state === 'later' || s.state === 'due' || (s.state === 'partial' && !past && minutesOf(nowHms) <= minutesOf(s.time) + MISSED_AFTER_MIN)) {
+        e.pending += s.expected - s.rows.length;
+        e.plannedSoFar += s.rows.length;
+      } else {
+        e.plannedSoFar += s.expected;
+      }
+      // the smoke test is planned on Wednesdays from the 11:00 doors slot
+      if (s.schedule.description.toLowerCase().includes('smoke test') && weekdayIndex(date) === 2) entry(SMOKE_TEST_KEY).plannedTotal += 1;
+    }
+    days.push({
+      day: i + 1,
+      date,
+      planned: slots.length,
+      logged: slots.filter((s) => s.state === 'logged').length,
+      missed: slots.filter((s) => s.state === 'missed' || (s.state === 'partial' && (past || minutesOf(nowHms) > minutesOf(s.time) + MISSED_AFTER_MIN))).length,
+      open: future ? slots.length : slots.filter((s) => s.state === 'due' || s.state === 'later').length,
+      unscripted: live.filter((r) => r.event_date === date && r.scripted === false).length,
+    });
+  });
+
+  for (const r of live) if (r.scripted !== false && r.activity_key) entry(r.activity_key).logged += 1;
+
+  const activities: ActivityProgress[] = [...by.entries()].map(([key, e]) => {
+    const target = key === SMOKE_TEST_KEY ? null : run.target;
+    const possible = e.logged + e.pending;
+    const status: ActivityProgress['status'] =
+      target === null ? 'no_target'
+      : e.logged >= target ? 'done'
+      : possible < target ? 'cannot_reach'
+      : e.logged < e.plannedSoFar ? 'behind'
+      : 'on_track';
+    return { key, logged: e.logged, plannedSoFar: e.plannedSoFar, plannedTotal: e.plannedTotal, possible, target, status };
+  });
+  activities.sort((a, b) => a.key.localeCompare(b.key));
+  return { days, activities };
+}
