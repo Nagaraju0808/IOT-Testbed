@@ -34,6 +34,8 @@ export interface FieldDef {
   showIf?: (v: Values) => boolean;
   /** default for new records */
   initial?: (lk: Lookups) => unknown;
+  /** value filled in from the other fields of a new record, until the user changes this field */
+  suggest?: (lk: Lookups, v: Values) => string | null;
   /** value cannot be changed after the record is created */
   fixedAfterCreate?: boolean;
   min?: number;

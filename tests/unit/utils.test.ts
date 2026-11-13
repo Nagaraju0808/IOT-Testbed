@@ -6,7 +6,7 @@ import { ACTIONS, ALEXA_QUERIES, alexaQueriesIn, nextAlexaQueries, SCHEDULE_SEED
 import { parseCorrectionSummary, startFromFilename } from '@/features/sheets/captures';
 import { scheduledEventValues } from '@/features/sheets/logging';
 import { dayTypeOf, nextSlot, runDay, runProgress, scheduleFor, slotsFor } from '@/features/sheets/today';
-import { checksDone, sheetDate } from '@/features/sheets/defs';
+import { checksDone, nearestScheduleRow, sheetDate } from '@/features/sheets/defs';
 import { basicErrors, fromFormValue } from '@/features/resources/formValues';
 import type { ActivitySchedule, ChecklistEntry, RunLogEntry } from '@/types/db';
 
@@ -151,6 +151,14 @@ describe('schedule for a day', () => {
     const alexa = { ...at('weekday', '09:45'), description: 'Alexa, 2 queries: "Tell me a joke" then "What\'s 25 times 4?"' };
     expect(scheduledEventValues(alexa, o).alexa_query_no).toBe(7);
     expect(scheduledEventValues(alexa, { ...o, index: 1 }).alexa_query_no).toBe(8);
+  });
+
+  it('finds the schedule row of an event added on the Run log page', () => {
+    const id = (t: string) => at('weekday', t).id;
+    expect(nearestScheduleRow(SCHEDULE, '2026-11-16', '09:16:40')).toBe(id('09:15'));
+    expect(nearestScheduleRow(SCHEDULE, '2026-11-16', '09:24:00')).toBe(id('09:30')); // closer to 09:30 than 09:15
+    expect(nearestScheduleRow(SCHEDULE, '2026-11-16', '20:10:00')).toBeNull(); // evening: nothing within an hour
+    expect(nearestScheduleRow(SCHEDULE, '2026-11-22', '10:00:00')).toBeNull(); // Sunday
   });
 
   it('pre-fills a Log it row from the schedule', () => {

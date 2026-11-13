@@ -6,7 +6,7 @@ import { Badge, StatusBadge } from '@/components/ui/Badge';
 import { Mono } from '@/components/ui/Layout';
 import { ACTION_OPTIONS, CHECK_OPTIONS, DEVICE_STATUS, METHOD_OPTIONS, SCRIPTED, YES_NO } from '@/features/options';
 import type { FieldDef, ResourceDef } from '@/features/resources/types';
-import { scheduleLabel } from '@/hooks/useLookups';
+import { scheduleLabel, type Lookups } from '@/hooks/useLookups';
 import type { ActivitySchedule, ChecklistEntry, Device, DeviceMapEntry, RunLogEntry } from '@/types/db';
 import { formatDate, todayInTz } from '@/utils/time';
 import { ALEXA_QUERIES, CHECKS, SCHEDULE_METHODS } from './data';
@@ -204,6 +204,39 @@ export const scheduleDef: ResourceDef<ActivitySchedule> = {
 
 /* --------------------------------------------------------------- Run log */
 
+const toMin = (t: string) => {
+  const [h, m, s] = t.split(':').map(Number);
+  return h * 60 + (m || 0) + (s || 0) / 60;
+};
+
+/** Planned activities of one date, in time order, for the Schedule row field. */
+export function scheduleOptions(lk: Lookups, date: string, current: string | null) {
+  const rows = lk.schedule
+    .filter((s) => s.run_date === date && !s.deleted_at)
+    .sort((a, b) => a.planned_time.localeCompare(b.planned_time) || a.sort_order - b.sort_order);
+  const options = rows.map((s) => ({ value: s.id, label: `${s.planned_time.slice(0, 5)} · ${s.activity_key} · ${s.description}` }));
+  // an event moved to another date keeps showing the row it is linked to
+  const linked = current && !rows.some((s) => s.id === current) ? lk.scheduleById.get(current) : undefined;
+  if (linked) options.unshift({ value: linked.id, label: `${linked.run_date} ${linked.planned_time.slice(0, 5)} · ${linked.activity_key} · ${linked.description}` });
+  return options;
+}
+
+/**
+ * The planned activity an event at `time` most likely belongs to: the closest
+ * planned time on that date, within an hour (pure, unit-tested).
+ */
+export function nearestScheduleRow(schedule: ActivitySchedule[], date: string, time: string): string | null {
+  if (!date || !/^\d{2}:\d{2}/.test(time)) return null;
+  const t = toMin(time);
+  let best: ActivitySchedule | null = null;
+  for (const s of schedule) {
+    if (s.run_date !== date || s.deleted_at || !s.active) continue;
+    const d = Math.abs(toMin(s.planned_time) - t);
+    if (d <= 60 && (!best || d < Math.abs(toMin(best.planned_time) - t))) best = s;
+  }
+  return best?.id ?? null;
+}
+
 const queryLabel = (n: number | null) => {
   const q = ALEXA_QUERIES.find((x) => x.no === n);
   return q ? `#${q.no} — ${q.query}` : '';
@@ -254,7 +287,16 @@ export const runLogDef: ResourceDef<RunLogEntry> = {
     },
     { name: 'method', label: 'Method', type: 'select', options: METHOD_OPTIONS },
     { name: 'scripted', label: 'Scripted?', type: 'select', required: true, options: SCRIPTED, initial: () => 'true' },
-    { name: 'schedule_id', label: 'Schedule row', type: 'ref', refTable: 'activity_schedule', wide: true, help: 'The planned activity this event belongs to (empty for unscripted events).' },
+    {
+      name: 'schedule_id',
+      label: 'Schedule row',
+      type: 'select',
+      wide: true,
+      placeholder: '— none (unscripted) —',
+      options: (lk, v) => scheduleOptions(lk, String(v.event_date ?? ''), v.schedule_id ? String(v.schedule_id) : null),
+      suggest: (lk, v) => (v.scripted === 'false' ? null : nearestScheduleRow(lk.schedule, String(v.event_date ?? ''), String(v.start_time ?? ''))),
+      help: "The planned activity of that date. Picked automatically: the one closest to the start time (change it if that's wrong). Empty for unscripted events.",
+    },
     {
       name: 'alexa_query_no',
       label: 'Query # (Alexa)',

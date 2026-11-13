@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ChipSelect, SelectField, TextAreaField, TextField, type Option } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/States';
@@ -102,8 +102,22 @@ export function ResourceForm<T extends { id: string; code: string }>({
   const [reason, setReason] = useState('');
   const needsReason = Boolean(original && def.reasonOnEdit);
   const values = useMemo(() => parseForm(def.fields, state), [state, def.fields]);
+  // fields the user changed themselves are never overwritten by a suggestion
+  const [touched, setTouched] = useState<Set<string>>(() => new Set(Object.keys(prefill)));
+
+  useEffect(() => {
+    if (original) return;
+    const next: FormState = {};
+    for (const f of def.fields) {
+      if (!f.suggest || touched.has(f.name)) continue;
+      const v = f.suggest(lk, values) ?? '';
+      if (v !== (state[f.name] ?? '')) next[f.name] = v;
+    }
+    if (Object.keys(next).length) setState((s) => ({ ...s, ...next }));
+  }, [values, original, def.fields, lk, touched, state]);
 
   const set = (name: string, v: string) => {
+    setTouched((t) => (t.has(name) ? t : new Set(t).add(name)));
     setState((s) => ({ ...s, [name]: v }));
     setErrors((e) => ({ ...e, [name]: '' }));
   };
