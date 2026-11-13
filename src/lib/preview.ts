@@ -67,7 +67,7 @@ const DEVICES: [number, string, string, string, number, string, string, string, 
 
 const SCHEDULE: Row[] = SCHEDULE_SEED.map(([day_type, time, activity_key, description, devices, method], i) => ({
   ...meta(`f0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `SCH-${String(i + 1).padStart(3, '0')}`),
-  day_type, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method,
+  day_type, run_date: null, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method,
   notes: description.includes('smoke') ? 'Wednesday: also press the test button on SMOKE1 and SMOKE2 once each.' : null,
   sort_order: i, active: true, effective_from: '2026-10-01',
 }));
@@ -87,9 +87,10 @@ function eventsForDate(date: string, untilHm: string, q: { n: number }, skip: Se
     let t = h * 3600 + m * 60 + 20 + ((h * 7 + m) % 50);
     const key = String(s.activity_key);
     const dur = key === 'CAM' ? 300 : key === 'ECHO_APP' ? 120 : key === 'T310' ? 60 : 0;
-    for (let i = 0; i < (key === 'ALEXA' ? 2 : 1); i++) {
+    for (let i = 0; i < (key === 'ALEXA' || key === 'PLUG' ? 2 : 1); i++) {
+      const codes = key === 'PLUG' ? [(s.device_codes as string[])[i]] : (s.device_codes as string[]);
       out.push({
-        event_date: date, start_time: fmt(t), end_time: dur ? fmt(t + dur) : null, device_codes: s.device_codes, device_code: (s.device_codes as string[])[0],
+        event_date: date, start_time: fmt(t), end_time: dur ? fmt(t + dur) : null, device_codes: codes, device_code: codes[0],
         action: key === 'ALEXA' ? 'Voice query' : s.description, method: SCHEDULE_METHODS.find((x) => x.value === s.method)?.runLog ?? null,
         scripted: true, alexa_query_no: key === 'ALEXA' ? q.n : null, operator_id: h < 13 ? JAYASREE : NAGARAJU, schedule_id: s.id, activity_key: key, notes: null,
       });

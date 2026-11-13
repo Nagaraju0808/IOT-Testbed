@@ -19,10 +19,10 @@ describe('activity schedule', () => {
     await db.asUser(USERS.studentA);
     const n = await one<{ weekday: number; saturday: number; sunday: number }>(
       `select count(*) filter (where day_type = 'weekday')::int weekday, count(*) filter (where day_type = 'saturday')::int saturday,
-              count(*) filter (where day_type = 'sunday')::int sunday from activity_schedule`);
+              count(*) filter (where day_type = 'sunday')::int sunday from activity_schedule where run_date is null`);
     expect(n).toEqual({ weekday: 32, saturday: 4, sunday: 0 });
     const first = await one<{ code: string; planned_time: string; device_codes: string[] }>(
-      `select code, planned_time::text, device_codes from activity_schedule where day_type = 'weekday' and activity_key = 'PLUG' order by planned_time limit 1`);
+      `select code, planned_time::text, device_codes from activity_schedule where run_date is null and day_type = 'weekday' and activity_key = 'PLUG' order by planned_time limit 1`);
     expect(first.code).toMatch(/^SCH-\d{3}$/);
     expect(first.planned_time).toBe('09:15:00');
     expect(first.device_codes).toEqual(['TAPO', 'WIPRO']);
@@ -30,7 +30,7 @@ describe('activity schedule', () => {
 
   it('refuses an edit without a reason and keeps the old value with the reason', async () => {
     await db.asUser(USERS.studentB);
-    const r = await one<{ id: string }>(`select id from activity_schedule where day_type = 'saturday' and planned_time = '10:00'`);
+    const r = await one<{ id: string }>(`select id from activity_schedule where run_date is null and day_type = 'saturday' and planned_time = '10:00'`);
     expect(await errorOf(db.query(`update activity_schedule set planned_time = '10:05' where id = $1`, [r.id]))).toMatch(/requires a reason/);
     await db.query(`update activity_schedule set planned_time = '10:05', change_reason = 'Lab opens later on Saturday' where id = $1`, [r.id]);
     const h = await one<{ old_value: string; new_value: string; reason: string }>(
@@ -38,6 +38,24 @@ describe('activity schedule', () => {
     expect(h).toEqual({ old_value: '10:00:00', new_value: '10:05:00', reason: 'Lab opens later on Saturday' });
     const row = await one<{ change_reason: string | null }>('select change_reason from activity_schedule where id = $1', [r.id]);
     expect(row.change_reason).toBeNull();
+  });
+
+  it('has the dated schedule of the 13-27 Nov run, one row per planned activity', async () => {
+    await db.asUser(USERS.lead);
+    const per = (await db.query<{ d: string; n: number }>(
+      `select run_date::text d, count(*)::int n from activity_schedule where run_date is not null group by 1 order by 1`)).rows;
+    expect(per.reduce((t, r) => t + r.n, 0)).toBe(340);
+    expect(per.find((r) => r.d === '2026-11-13')?.n).toBe(1); // capture starts 16:30: Lights OFF only
+    expect(per.find((r) => r.d === '2026-11-16')?.n).toBe(31);
+    expect(per.find((r) => r.d === '2026-11-27')?.n).toBe(37);
+    expect(per.find((r) => r.d === '2026-11-15')).toBeUndefined(); // Sunday: idle
+    const smoke = await one<{ n: number }>(`select count(*)::int n from activity_schedule where activity_key = 'SMOKE_TEST'`);
+    expect(smoke.n).toBe(2);
+    expect(await errorOf(db.query(
+      `insert into activity_schedule (day_type, run_date, planned_time, activity_key, description, device_codes, method) values ('weekday', '2026-11-15', '10:00', 'CAM', 'x', '{CAM}', 'app_mobile_data')`,
+    ))).toMatch(/activity_schedule_run_date_day/);
+    const s = await one<{ v: unknown }>(`select value v from app_settings where key = 'benign_run.start'`);
+    expect(s.v).toBe('2026-11-13T16:30');
   });
 
   it('checks device codes for app users', async () => {
@@ -55,7 +73,7 @@ describe('activity schedule', () => {
 describe('run log for the benign run', () => {
   it('links a schedule row, stores several devices and fills the operator', async () => {
     await db.asUser(USERS.studentA);
-    const sch = await one<{ id: string }>(`select id from activity_schedule where day_type = 'weekday' and planned_time = '09:15'`);
+    const sch = await one<{ id: string }>(`select id from activity_schedule where run_date is null and day_type = 'weekday' and planned_time = '09:15'`);
     const r = await one<{ code: string; device_code: string; device_codes: string[]; device_name: string; operator_id: string; activity_key: string; start_time: string }>(
       `insert into run_log (event_date, start_time, device_codes, action, method, scripted, schedule_id)
        values ('2026-11-16', '09:15:07', '{TAPO,WIPRO,TAPO}', 'Toggle Tapo plug, then Wipro plug (app)', 'App (mobile data)', true, $1)

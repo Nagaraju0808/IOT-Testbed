@@ -176,7 +176,8 @@ export const scheduleDef: ResourceDef<ActivitySchedule> = {
   describe: (s) => scheduleLabel(s),
   search: (s) => [s.day_type, s.planned_time, s.activity_key, s.description, s.device_codes.join(' '), s.notes].join(' '),
   fields: [
-    { name: 'day_type', label: 'Day', type: 'select', required: true, options: DAY_TYPES, initial: () => 'weekday' },
+    { name: 'run_date', label: 'Date (one day only)', type: 'date', help: 'Set for a row of the day-by-day run schedule. Empty = weekly template row.' },
+    { name: 'day_type', label: 'Day type', type: 'select', required: true, options: DAY_TYPES, initial: () => 'weekday', help: 'For a dated row: the type of that date.' },
     { name: 'planned_time', label: 'Planned time', type: 'time', required: true },
     { name: 'activity_key', label: 'Activity key', type: 'text', required: true, mono: true, placeholder: 'PLUG, CAM, ALEXA…', help: 'Capital letters, digits and _. Events of the same key are counted together on the Progress page.' },
     { name: 'method', label: 'Method', type: 'select', required: true, options: SCHEDULE_METHODS },
@@ -197,6 +198,7 @@ export const scheduleDef: ResourceDef<ActivitySchedule> = {
   ],
   csv: () => [
     { header: 'Code', value: (s) => s.code },
+    { header: 'Date', value: (s) => s.run_date },
     { header: 'Day', value: (s) => s.day_type },
     { header: 'Planned time', value: (s) => s.planned_time.slice(0, 5) },
     { header: 'Activity key', value: (s) => s.activity_key },

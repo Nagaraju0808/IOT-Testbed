@@ -34,15 +34,18 @@ export function dayTypeOf(date: string): DayType {
 }
 
 /**
- * Schedule rows in force on a date: active, not removed, of the date's day
- * type and effective on or before it. When two rows share a planned time,
- * the one with the later effective_from wins.
+ * Schedule rows in force on a date. Rows dated for that date (run_date) win:
+ * when there are any, the weekly template is not used that day. Otherwise
+ * the template rows of the date's day type that are effective on or before
+ * it. When two rows share a planned time, the later effective_from wins.
  */
 export function scheduleFor(date: string, rows: ActivitySchedule[]): ActivitySchedule[] {
   const type = dayTypeOf(date);
+  const live = rows.filter((r) => !r.deleted_at && r.active);
+  const dated = live.filter((r) => r.run_date === date);
   const best = new Map<string, ActivitySchedule>();
-  for (const r of rows) {
-    if (r.deleted_at || !r.active || r.day_type !== type || r.effective_from > date) continue;
+  for (const r of dated.length ? dated : live) {
+    if (!dated.length && (r.run_date || r.day_type !== type || r.effective_from > date)) continue;
     const t = r.planned_time.slice(0, 5);
     const cur = best.get(t);
     if (!cur || r.effective_from > cur.effective_from) best.set(t, r);
@@ -56,7 +59,8 @@ export function slotsFor(date: string, schedule: ActivitySchedule[], runLog: Run
   const live = runLog.filter((r) => r.event_date === date && !r.deleted_at && r.schedule_id);
   return scheduleFor(date, schedule).map((s) => {
     const rows = live
-      .filter((r) => r.schedule_id === s.id && r.activity_key !== SMOKE_TEST_KEY)
+      // a smoke test logged from a doors slot (old weekly template) is not that slot's own row
+      .filter((r) => r.schedule_id === s.id && (r.activity_key !== SMOKE_TEST_KEY || s.activity_key === SMOKE_TEST_KEY))
       .sort((a, b) => a.start_time.localeCompare(b.start_time));
     const expected = ROWS_PER_SLOT[s.activity_key] ?? 1;
     const at = minutesOf(s.planned_time);
@@ -154,7 +158,7 @@ export function runProgress(run: RunSettings, schedule: ActivitySchedule[], runL
         e.plannedSoFar += s.expected;
       }
       // the smoke test is planned on Wednesdays from the 11:00 doors slot
-      if (s.schedule.description.toLowerCase().includes('smoke test') && weekdayIndex(date) === 2) entry(SMOKE_TEST_KEY).plannedTotal += 1;
+      if (s.schedule.activity_key !== SMOKE_TEST_KEY && s.schedule.description.toLowerCase().includes('smoke test') && weekdayIndex(date) === 2) entry(SMOKE_TEST_KEY).plannedTotal += 1;
     }
     days.push({
       day: i + 1,

@@ -59,7 +59,7 @@ const DAY_LABEL = { weekday: 'Mon–Fri', saturday: 'Sat', sunday: 'Sun' } as co
 
 /** "Mon–Fri 09:15 · PLUG · Toggle Tapo plug …" */
 export function scheduleLabel(s: ActivitySchedule): string {
-  return `${DAY_LABEL[s.day_type]} ${s.planned_time.slice(0, 5)} · ${s.activity_key} · ${s.description}`;
+  return `${s.run_date ?? DAY_LABEL[s.day_type]} ${s.planned_time.slice(0, 5)} · ${s.activity_key} · ${s.description}`;
 }
 
 export function refLabel(lk: Lookups, table: string, id: string | null | undefined): string {

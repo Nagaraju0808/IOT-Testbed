@@ -15,7 +15,7 @@ import type { Lookups } from '@/hooks/useLookups';
 import { saveRecord } from '@/services/api';
 import type { ActivitySchedule, RunLogEntry } from '@/types/db';
 import { todayInTz } from '@/utils/time';
-import { nextAlexaQueries, SCHEDULE_METHODS, SMOKE_TEST_DEVICES, SMOKE_TEST_KEY, UNSCRIPTED_ACTIONS } from './data';
+import { alexaQueriesIn, nextAlexaQueries, ONE_ROW_PER_DEVICE, SCHEDULE_METHODS, SMOKE_TEST_DEVICES, SMOKE_TEST_KEY, UNSCRIPTED_ACTIONS } from './data';
 import { nowHms } from './defs';
 
 /** Last Alexa query number logged (most recent first). */
@@ -26,8 +26,22 @@ export function lastQueryNo(rows: RunLogEntry[]): number | null {
   return withQuery[0]?.alexa_query_no ?? null;
 }
 
-/** Values of the run-log row created by "Log it" (pure, unit-tested). */
-export function scheduledEventValues(s: ActivitySchedule, opts: { date: string; time: string; operator: string | null; lastQuery: number | null; smokeTest?: boolean }) {
+/** Query # of the n-th row of an ALEXA slot: the query the schedule row names, else the next in the list. */
+export function slotQueryNo(s: ActivitySchedule, index: number, lastQuery: number | null): number {
+  return alexaQueriesIn(s.description)[index] ?? nextAlexaQueries(lastQuery, 1)[0];
+}
+
+/** Device(s) of the n-th row of a slot: PLUG is logged one plug per row (Tapo, then Wipro). */
+export function slotDevices(s: ActivitySchedule, index: number): string[] {
+  return ONE_ROW_PER_DEVICE.has(s.activity_key) ? [s.device_codes[Math.min(index, s.device_codes.length - 1)]] : s.device_codes;
+}
+
+/** Values of the run-log row created by "Log it" (pure, unit-tested). `index` = rows already logged for the slot. */
+export function scheduledEventValues(
+  s: ActivitySchedule,
+  opts: { date: string; time: string; operator: string | null; lastQuery: number | null; smokeTest?: boolean; index?: number },
+) {
+  const index = opts.index ?? 0;
   if (opts.smokeTest) {
     return {
       event_date: opts.date, start_time: opts.time, device_codes: SMOKE_TEST_DEVICES, action: 'Smoke test button', method: 'Physical',
@@ -38,13 +52,13 @@ export function scheduledEventValues(s: ActivitySchedule, opts: { date: string; 
   return {
     event_date: opts.date,
     start_time: opts.time,
-    device_codes: s.device_codes,
+    device_codes: slotDevices(s, index),
     action: alexa ? 'Voice query' : s.description,
     method: SCHEDULE_METHODS.find((m) => m.value === s.method)?.runLog ?? null,
     scripted: true,
     operator_id: opts.operator,
     schedule_id: s.id,
-    alexa_query_no: alexa ? nextAlexaQueries(opts.lastQuery, 1)[0] : null,
+    alexa_query_no: alexa ? slotQueryNo(s, index, opts.lastQuery) : null,
   };
 }
 
@@ -69,8 +83,8 @@ export function useLogActions(lk: Lookups, allRows: RunLogEntry[]) {
   return {
     busy,
     /** Log a planned activity now (start time = now, to the second). */
-    logSlot: (s: ActivitySchedule, smokeTest = false) => {
-      const values = scheduledEventValues(s, { date: todayInTz(lk.tz), time: nowHms(lk.tz), operator: lk.me, lastQuery: lastQueryNo(allRows), smokeTest });
+    logSlot: (s: ActivitySchedule, smokeTest = false, index = 0) => {
+      const values = scheduledEventValues(s, { date: todayInTz(lk.tz), time: nowHms(lk.tz), operator: lk.me, lastQuery: lastQueryNo(allRows), smokeTest, index });
       return run(`log:${s.id}:${smokeTest}`, () => saveRecord<RunLogEntry>('run_log', null, values), (r) => `${r.code} logged at ${r.start_time.slice(0, 8)}`);
     },
     endNow: (r: RunLogEntry) =>

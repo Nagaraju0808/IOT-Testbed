@@ -13,13 +13,13 @@ import { ResourceListPage } from '@/features/resources/ResourceListPage';
 import type { ActivitySchedule, ChecklistEntry, DayType, Device, RunLogEntry } from '@/types/db';
 import { formatDate, todayInTz, tzLabel } from '@/utils/time';
 import {
-  ACTIVITY_DURATION_MIN, ALEXA_NOTE, ALEXA_QUERIES, CHECKLIST_COMMANDS, CHECKS, HOW_TO_USE, SCHEDULE_CODES, SCHEDULE_NOTE, SMOKE_TEST_KEY, WEEKDAYS,
-  nextAlexaQueries, weekdayIndex,
+  ACTIVITY_DURATION_MIN, ALEXA_NOTE, ALEXA_QUERIES, CHECKLIST_COMMANDS, CHECKS, HOW_TO_USE, ONE_ROW_PER_DEVICE, SCHEDULE_CODES, SCHEDULE_NOTE, SMOKE_TEST_KEY, WEEKDAYS,
+  alexaQueriesIn, nextAlexaQueries, weekdayIndex,
 } from './data';
 import { CHECK_KEYS, checklistDef, checksDone, deviceDef, deviceMapDef, methodLabel, nowHms, runLogDef, scheduleDef } from './defs';
-import { lastQueryNo, NoteDialog, UnscriptedDialog, useLogActions } from './logging';
+import { lastQueryNo, NoteDialog, slotDevices, slotQueryNo, UnscriptedDialog, useLogActions } from './logging';
 import { activityWarnings, RunStartForm, runDayLabel } from './run';
-import { dayTypeOf, minutesOf, nextSlot, runProgress, scheduleFor, slotsFor, type Slot } from './today';
+import { dayTypeOf, minutesOf, nextSlot, runDates, runDay, runProgress, scheduleFor, slotsFor, type Slot } from './today';
 
 export { ProgressPage } from './run';
 export { CapturesPage } from './captures';
@@ -36,8 +36,11 @@ function useNow(ms = 1000) {
   return now;
 }
 
-function NextAlexa({ rows }: { rows: RunLogEntry[] }) {
-  const next = nextAlexaQueries(lastQueryNo(rows));
+/** The queries of the next ALEXA slot still to log today (the schedule names them), else the next two in the list. */
+function NextAlexa({ rows, slots }: { rows: RunLogEntry[]; slots: Slot[] }) {
+  const slot = slots.find((s) => s.schedule.activity_key === 'ALEXA' && s.rows.length < s.expected && s.state !== 'missed');
+  const named = slot ? alexaQueriesIn(slot.schedule.description) : [];
+  const next = named.length ? named.slice(slot!.rows.length) : nextAlexaQueries(lastQueryNo(rows));
   return (
     <ol className="flex flex-col">
       {next.map((n) => {
@@ -101,10 +104,16 @@ function PlannedVsLogged({ slots, rows, now }: { slots: Slot[]; rows: RunLogEntr
 const STATE_LABEL: Record<Slot['state'], string> = { logged: 'Logged', partial: 'Partly logged', missed: 'Missed', due: 'Now', later: '' };
 
 /** One planned activity: what to do, its devices, its logged rows and the buttons. */
-function SlotRow({ slot, isNext, date, log, onNote }: { slot: Slot; isNext: boolean; date: string; log: ReturnType<typeof useLogActions>; onNote: (r: RunLogEntry) => void }) {
+function SlotRow({ slot, isNext, date, log, onNote, lastQuery }: { slot: Slot; isNext: boolean; date: string; log: ReturnType<typeof useLogActions>; onNote: (r: RunLogEntry) => void; lastQuery: number | null }) {
   const s = slot.schedule;
   const timed = ACTIVITY_DURATION_MIN[s.activity_key];
-  const smoke = weekdayIndex(date) === 2 && s.description.toLowerCase().includes('smoke test');
+  // old weekly template only: the Wednesday doors slot also carries the smoke test
+  const smoke = s.activity_key !== SMOKE_TEST_KEY && weekdayIndex(date) === 2 && s.description.toLowerCase().includes('smoke test');
+  const n = slot.rows.length;
+  const part =
+    s.activity_key === 'ALEXA' ? `query #${slotQueryNo(s, n, lastQuery)}`
+    : ONE_ROW_PER_DEVICE.has(s.activity_key) ? slotDevices(s, n)[0]
+    : `${n + 1} of ${slot.expected}`;
   // later activities get no button, so a mis-tap on a phone cannot log the wrong one
   const remaining = slot.state === 'later' && !isNext ? 0 : slot.expected - slot.rows.length;
   const tone = slot.state === 'missed' ? 'danger' : slot.state === 'partial' ? 'amber' : slot.state === 'logged' ? 'accent' : 'neutral';
@@ -158,9 +167,9 @@ function SlotRow({ slot, isNext, date, log, onNote }: { slot: Slot; isNext: bool
               variant={isNext || slot.state === 'due' ? 'primary' : 'ghost'}
               className="min-h-10 flex-1 sm:flex-none"
               loading={log.busy === `log:${s.id}:false`}
-              onClick={() => log.logSlot(s)}
+              onClick={() => log.logSlot(s, false, n)}
             >
-              {slot.rows.length ? `Log query ${slot.rows.length + 1} of ${slot.expected}` : slot.state === 'missed' ? 'Log it (late)' : 'Log it'}
+              {n ? `Log ${part}` : `${slot.state === 'missed' ? 'Log it (late)' : 'Log it'}${slot.expected > 1 ? ` · ${part}` : ''}`}
             </Button>
           )}
           {smoke && (
@@ -286,7 +295,7 @@ export function TodayPage() {
               </p>
               <ol className="flex flex-col">
                 {slots.map((s) => (
-                  <SlotRow key={s.schedule.id} slot={s} isNext={s === next} date={today} log={log} onNote={setNoteRow} />
+                  <SlotRow key={s.schedule.id} slot={s} isNext={s === next} date={today} log={log} onNote={setNoteRow} lastQuery={lastQueryNo(rows)} />
                 ))}
               </ol>
             </>
@@ -312,8 +321,8 @@ export function TodayPage() {
           </Card>
 
           <Card title="Next Alexa queries" actions={<Link to="/schedule#alexa" className="text-[13px] text-muted no-underline hover:text-ink">All 12</Link>}>
-            <NextAlexa rows={rows} />
-            <p className="text-xs text-muted">Log it on an ALEXA row fills the next query #. {ALEXA_NOTE}</p>
+            <NextAlexa rows={rows} slots={slots} />
+            <p className="text-xs text-muted">Log it on an ALEXA row fills in the query #. {ALEXA_NOTE}</p>
           </Card>
 
           <Card
@@ -353,7 +362,7 @@ export function TodayPage() {
 /* --------------------------------------------------------------- Schedule */
 
 const DAY_SECTIONS: { type: DayType; title: string; empty: string }[] = [
-  { type: 'weekday', title: 'Weekday · Monday to Friday', empty: 'No weekday activities.' },
+  { type: 'weekday', title: 'Weekday · Monday to Friday', empty: 'No weekday template activities.' },
   { type: 'saturday', title: 'Saturday', empty: 'No Saturday activities.' },
   { type: 'sunday', title: 'Sunday', empty: 'Idle all day: no activities.' },
 ];
@@ -364,10 +373,21 @@ export function SchedulePage() {
   const [adding, setAdding] = useState(false);
   const today = todayInTz(lk.tz);
   const todayType = dayTypeOf(today);
+  // the run's dates, plus any other date that has its own rows
+  const runDays = useMemo(() => {
+    const dates = new Set([...runDates(lk.run), ...lk.schedule.filter((s) => s.run_date && !s.deleted_at).map((s) => s.run_date as string)]);
+    return [...dates].sort();
+  }, [lk.run, lk.schedule]);
+  const [picked, setPicked] = useState<string | null>(null);
   if (lk.isLoading) return <LoadingBlock />;
+  const day = picked ?? (runDays.includes(today) ? today : runDays[0]);
   const inForce = new Set(scheduleFor(today, lk.schedule).map((s) => s.id));
   const byType = (t: DayType) =>
-    lk.schedule.filter((s) => !s.deleted_at && s.day_type === t).sort((a, b) => a.planned_time.localeCompare(b.planned_time) || a.sort_order - b.sort_order);
+    lk.schedule
+      .filter((s) => !s.deleted_at && !s.run_date && s.day_type === t)
+      .sort((a, b) => a.planned_time.localeCompare(b.planned_time) || a.sort_order - b.sort_order);
+  const dayRows = day ? scheduleFor(day, lk.schedule) : [];
+  const ownRows = day ? lk.schedule.some((s) => s.run_date === day && !s.deleted_at && s.active) : false;
 
   const row = (s: ActivitySchedule) => (
     <tr key={s.id} className={`cursor-pointer border-t border-rule hover:bg-hover ${s.active ? '' : 'text-muted'}`} onClick={() => navigate(`/schedule/${s.id}`)}>
@@ -393,7 +413,7 @@ export function SchedulePage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Schedule"
-        eyebrow="Planned activities of the 14-day benign run"
+        eyebrow="Planned activities of the benign run, 13–27 Nov"
         actions={
           <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
             Add activity
@@ -402,6 +422,59 @@ export function SchedulePage() {
       >
         {SCHEDULE_NOTE} Every edit asks for a reason and keeps the old values.
       </PageHeader>
+
+      {runDays.length > 0 && day && (
+        <section className="card p-2 md:p-4" aria-labelledby="sch-run">
+          <h2 id="sch-run" className="px-3 pb-3 pt-1 text-base font-semibold">
+            Day by day · {runDayLabel(lk.run, day).replace(/ of \d+$/, '')}
+            <span className="ml-3 text-[13px] font-normal text-muted">
+              {WEEKDAYS[weekdayIndex(day)]} {formatDate(day)} · {dayRows.length} activit{dayRows.length === 1 ? 'y' : 'ies'}
+              {!ownRows && dayRows.length > 0 ? ' (weekly template)' : ''}
+            </span>
+          </h2>
+          <div role="tablist" aria-label="Day of the run" className="flex gap-1.5 overflow-x-auto px-3 pb-3">
+            {runDays.map((d) => {
+              const n = runDay(lk.run, d);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  role="tab"
+                  aria-selected={d === day}
+                  onClick={() => setPicked(d)}
+                  className={`flex min-w-[52px] flex-none flex-col items-center rounded-md border px-2 py-1.5 text-xs ${
+                    d === day ? 'border-accent text-ink' : 'border-line-strong text-muted hover:bg-hover'
+                  }`}
+                >
+                  <span className="font-mono">{n ? `D${n}` : d.slice(5)}</span>
+                  <span className={d === today ? 'sel' : ''}>
+                    {WEEKDAYS[weekdayIndex(d)]} {Number(d.slice(8))}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {dayRows.length === 0 ? (
+            <p className="px-3 pb-2 text-sm text-ink-3">Idle all day: no scheduled activities. Log only unscripted events.</p>
+          ) : (
+            <table className="w-full border-collapse text-sm">
+              <thead className="sr-only md:not-sr-only">
+                <tr className="text-left text-xs text-muted">
+                  <th className="py-2 pl-3 pr-3 font-normal">Time</th>
+                  <th className="py-2 pr-3 font-normal">What to do</th>
+                  <th className="hidden py-2 pr-3 font-normal md:table-cell">Activity</th>
+                  <th className="hidden py-2 pr-3 font-normal md:table-cell">Devices</th>
+                  <th className="hidden py-2 pr-3 font-normal lg:table-cell">Method</th>
+                </tr>
+              </thead>
+              <tbody>{dayRows.map(row)}</tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      <h2 className="-mb-2 text-base font-semibold">Weekly template</h2>
+      <p className="-mt-4 text-[13px] text-ink-3">Used only on dates that have no schedule of their own.</p>
 
       {DAY_SECTIONS.map((d) => {
         const list = byType(d.type);

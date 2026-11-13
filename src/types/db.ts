@@ -84,6 +84,8 @@ export type ScheduleMethod = 'in_person' | 'app_mobile_data' | 'voice' | 'physic
 /** Planned activity of the 14-day benign run. `code` is SCH-001 … */
 export interface ActivitySchedule extends RecordMeta {
   day_type: DayType;
+  /** set: the row applies on this date only, and replaces the template rows of that date */
+  run_date: ISODate | null;
   planned_time: string; // HH:MM:SS
   activity_key: string;
   description: string;

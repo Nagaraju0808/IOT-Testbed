@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { csvCell, parseCsv, toCsv } from '@/utils/csv';
 import { formatDuration, hoursBetween, isoToLocalInput, localInputToIso, todayInTz } from '@/utils/time';
 import { checkPublicKey, ConfigError } from '@/lib/env';
-import { ACTIONS, ALEXA_QUERIES, nextAlexaQueries, SCHEDULE_SEED, weekdayIndex } from '@/features/sheets/data';
+import { ACTIONS, ALEXA_QUERIES, alexaQueriesIn, nextAlexaQueries, SCHEDULE_SEED, weekdayIndex } from '@/features/sheets/data';
 import { parseCorrectionSummary, startFromFilename } from '@/features/sheets/captures';
 import { scheduledEventValues } from '@/features/sheets/logging';
 import { dayTypeOf, nextSlot, runDay, runProgress, scheduleFor, slotsFor } from '@/features/sheets/today';
@@ -49,7 +49,7 @@ describe('time helpers', () => {
 
 const SCHEDULE: ActivitySchedule[] = SCHEDULE_SEED.map(([day_type, time, activity_key, description, devices, method], i) => ({
   id: `s${i}`, code: `SCH-${i}`, created_at: '', created_by: null, updated_at: '', updated_by: null, deleted_at: null, deleted_by: null, delete_reason: null,
-  day_type, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method: method as ActivitySchedule['method'],
+  day_type, run_date: null, planned_time: `${time}:00`, activity_key, description, device_codes: devices.split(','), method: method as ActivitySchedule['method'],
   notes: null, sort_order: i, active: true, effective_from: '2026-10-01',
 }));
 
@@ -68,7 +68,7 @@ describe('sheet reference data', () => {
   it('matches the spreadsheet lists', () => {
     expect(ACTIONS).toContain('Music play (app)');
     expect(ACTIONS).toContain('Device reacted on its own');
-    expect(ALEXA_QUERIES).toHaveLength(12);
+    expect(ALEXA_QUERIES).toHaveLength(14);
     expect(SCHEDULE_SEED.filter((r) => r[0] === 'weekday')).toHaveLength(32);
     expect(SCHEDULE_SEED.filter((r) => r[0] === 'saturday')).toHaveLength(4);
   });
@@ -127,9 +127,36 @@ describe('schedule for a day', () => {
     expect(slotsFor(d, SCHEDULE, runLog, '09:30:00').find((s) => s.time === '09:15')!.state).toBe('due'); // exactly 15 min: not yet missed
   });
 
+  it('uses the rows dated for a day instead of the weekly template', () => {
+    const dated = (time: string, key: string, description: string, devices: string): ActivitySchedule => ({
+      ...at('weekday', '09:00'), id: `d-${time}`, run_date: '2026-11-16', planned_time: `${time}:00`, activity_key: key, description, device_codes: devices.split(','),
+    });
+    const rows = [...SCHEDULE, dated('09:10', 'T310', 'Hold the Tapo T310 in your hand for 1 minute', 'T310,HUB'), dated('09:00', 'LIGHTS_ON', 'Lights ON', 'LIGHTS')];
+    expect(scheduleFor('2026-11-16', rows).map((s) => s.planned_time.slice(0, 5))).toEqual(['09:00', '09:10']);
+    expect(scheduleFor('2026-11-17', rows)).toHaveLength(32); // no dated rows: template
+    expect(scheduleFor('2026-11-22', rows)).toEqual([]); // Sunday
+  });
+
+  it('reads the two Alexa queries a schedule row names', () => {
+    expect(alexaQueriesIn('Alexa, 2 queries: "What\'s the time?" then "What\'s the weather in Warangal?"')).toEqual([1, 2]);
+    expect(alexaQueriesIn('Alexa, 2 queries: "Play the news (stop after ~1 min)" then "Stop"')).toEqual([5, 6]);
+    expect(alexaQueriesIn('Alexa, 2 queries: "What\'s the temperature outside?" then "Who wrote the Ramayana?"')).toEqual([13, 14]);
+    expect(alexaQueriesIn('2 Alexa voice queries')).toEqual([]);
+  });
+
+  it('logs a plug slot as one row per plug and an Alexa slot with its named queries', () => {
+    const plug = at('weekday', '09:15');
+    const o = { date: '2026-11-16', time: '09:15:07', operator: 'u1', lastQuery: null };
+    expect(scheduledEventValues(plug, o).device_codes).toEqual(['TAPO']);
+    expect(scheduledEventValues(plug, { ...o, index: 1 }).device_codes).toEqual(['WIPRO']);
+    const alexa = { ...at('weekday', '09:45'), description: 'Alexa, 2 queries: "Tell me a joke" then "What\'s 25 times 4?"' };
+    expect(scheduledEventValues(alexa, o).alexa_query_no).toBe(7);
+    expect(scheduledEventValues(alexa, { ...o, index: 1 }).alexa_query_no).toBe(8);
+  });
+
   it('pre-fills a Log it row from the schedule', () => {
     const v = scheduledEventValues(at('weekday', '09:15'), { date: '2026-11-16', time: '09:15:07', operator: 'u1', lastQuery: 4 });
-    expect(v).toMatchObject({ event_date: '2026-11-16', start_time: '09:15:07', device_codes: ['TAPO', 'WIPRO'], method: 'App (mobile data)', scripted: true, operator_id: 'u1', alexa_query_no: null });
+    expect(v).toMatchObject({ event_date: '2026-11-16', start_time: '09:15:07', device_codes: ['TAPO'], method: 'App (mobile data)', scripted: true, operator_id: 'u1', alexa_query_no: null });
     expect(scheduledEventValues(at('weekday', '09:45'), { date: '2026-11-16', time: '09:45:00', operator: 'u1', lastQuery: 4 }).alexa_query_no).toBe(5);
     const smoke = scheduledEventValues(at('weekday', '11:00'), { date: '2026-11-18', time: '11:02:00', operator: 'u1', lastQuery: null, smokeTest: true });
     expect(smoke).toMatchObject({ device_codes: ['SMOKE1', 'SMOKE2'], activity_key: 'SMOKE_TEST' });
@@ -157,11 +184,12 @@ describe('14-day run progress', () => {
     ];
     const { days, activities } = runProgress(run, SCHEDULE, runLog, '2026-11-17', '08:00:00');
     expect(days).toHaveLength(14);
-    expect(days[0]).toMatchObject({ day: 1, planned: 32, logged: 3, missed: 29, unscripted: 1 });
+    expect(days[0]).toMatchObject({ day: 1, planned: 32, logged: 2, missed: 30, unscripted: 1 }); // PLUG: 1 of 2 plugs = not complete
     expect(days[1]).toMatchObject({ planned: 32, logged: 0, missed: 0, open: 32 });
     const by = (k: string) => activities.find((a) => a.key === k)!;
     // 10 weekdays x 5 PLUG slots + 2 Saturdays x 2
-    expect(by('PLUG')).toMatchObject({ logged: 1, plannedSoFar: 5, plannedTotal: 54, status: 'behind' });
+    // PLUG is one row per plug: 2 per slot
+    expect(by('PLUG')).toMatchObject({ logged: 1, plannedSoFar: 10, plannedTotal: 108, status: 'behind' });
     // ALEXA: 2 rows per slot, 5 slots on 10 weekdays
     expect(by('ALEXA')).toMatchObject({ logged: 2, plannedTotal: 100 });
     // LIGHTS_ON is planned only 10 times: the target of 30 cannot be reached
