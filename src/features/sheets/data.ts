@@ -226,6 +226,7 @@ export const HOW_TO_USE: [string, string][] = [
   ['Camera', 'Point the camera at a fixed scene with no people. View it only from a phone on MOBILE DATA (not the testbed Wi-Fi).'],
   ['Phones and laptops', 'No phone or laptop on the testbed Wi-Fi except registered lab devices. The monitor laptop Wi-Fi stays off during capture.'],
   ['Corrections', "Run-log rows can be edited; the website keeps every old value in the row's History. For a wrong event you can also add a new row with Action = 'Correction' and explain in Notes."],
+  ['Deleting a row', "Open the row and press Remove (a reason is optional). It is hidden from the list but kept with its history — tick 'Show removed' on the Run log page to find it again and Restore it if needed. Nothing is ever permanently deleted from the website."],
 ];
 
 /** Weekday column (0 = Mon … 6 = Sun) for a YYYY-MM-DD date. */

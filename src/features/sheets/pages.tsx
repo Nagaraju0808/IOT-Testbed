@@ -534,7 +534,7 @@ export const DeviceTrackerPage = () => <ResourceListPage def={deviceDef} />;
 export const DeviceTrackerDetail = () => <ResourceDetailPage def={deviceDef} />;
 export const DeviceMapDetail = () => <ResourceDetailPage def={deviceMapDef} />;
 export const RunLogPage = () => <ResourceListPage def={runLogDef} />;
-export const RunLogDetail = () => <ResourceDetailPage def={runLogDef} allowRemove={false} />;
+export const RunLogDetail = () => <ResourceDetailPage def={runLogDef} />;
 
 /** Device map, with a check that the Device tracker has the same IP and firmware. */
 export function DeviceMapPage() {
