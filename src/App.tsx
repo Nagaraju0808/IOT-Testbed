@@ -7,7 +7,7 @@ import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { AppLayout } from '@/layouts/AppLayout';
 import { LoginPage, NotAuthorizedPage, ResetPasswordPage, StatusScreen } from '@/pages/AuthPages';
 import {
-  CapturesPage, ChecklistDetail, ChecklistPage, DeviceMapDetail, DeviceMapPage, DeviceTrackerDetail, DeviceTrackerPage, HelpPage,
+  DeviceMapDetail, DeviceMapPage, DeviceTrackerDetail, DeviceTrackerPage, HelpPage,
   ProgressPage, RunLogDetail, RunLogPage, ScheduleDetail, SchedulePage, TodayPage,
 } from '@/features/sheets/pages';
 
@@ -44,12 +44,9 @@ const router = createBrowserRouter([
           { path: '/', element: <TodayPage /> },
           { path: '/run-log', element: <RunLogPage /> },
           { path: '/run-log/:id', element: <RunLogDetail /> },
-          { path: '/checklist', element: <ChecklistPage /> },
-          { path: '/checklist/:id', element: <ChecklistDetail /> },
           { path: '/schedule', element: <SchedulePage /> },
           { path: '/schedule/:id', element: <ScheduleDetail /> },
           { path: '/progress', element: <ProgressPage /> },
-          { path: '/captures', element: <CapturesPage /> },
           { path: '/device-map', element: <DeviceMapPage /> },
           { path: '/device-map/:id', element: <DeviceMapDetail /> },
           { path: '/devices', element: <DeviceTrackerPage /> },

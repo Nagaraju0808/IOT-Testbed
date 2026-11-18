@@ -14,7 +14,7 @@ function Brand() {
       </div>
       <div className="flex max-w-lg flex-col gap-4">
         <h1 className="text-[32px] font-semibold leading-tight">The IoT DDoS testbed's run log</h1>
-        <p className="text-[15px] text-ink-3">The benign activity schedule, the run log, the daily checklist and the device tracker — the team's two spreadsheets, kept with a history of every change.</p>
+        <p className="text-[15px] text-ink-3">The benign activity schedule, the run log and the device tracker — the team's two spreadsheets, kept with a history of every change.</p>
       </div>
       <div className="flex items-center gap-2 text-[13px] text-muted">
         <Icon name="lock" size={14} /> Private workspace for the GCET IoT lab team

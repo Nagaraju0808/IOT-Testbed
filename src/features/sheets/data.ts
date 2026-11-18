@@ -1,6 +1,6 @@
 /**
  * Reference content copied from "Benign_Activity_Schedule_and_Run_Log.xlsx"
- * (tabs: How to use, Alexa queries, Lists, Daily checklist). The activity
+ * (tabs: How to use, Alexa queries, Lists). The activity
  * schedule itself lives in the database (activity_schedule) so it can only
  * change with a reason; SCHEDULE_SEED mirrors its seed for preview and tests.
  * To change the Alexa list or the drop-down choices, edit this file and
@@ -61,42 +61,6 @@ export const SCHEDULE_METHODS: { value: string; label: string; runLog: string }[
   { value: 'app_mobile_data', label: 'App on mobile data', runLog: 'App (mobile data)' },
   { value: 'voice', label: 'Voice', runLog: 'Voice' },
   { value: 'physical_switch', label: 'Physical switch', runLog: 'Physical' },
-];
-
-/** "Lists" tab, column D — values for the daily checklist checks. */
-export const CHECK_VALUES = [
-  { value: 'done', label: 'Done' },
-  { value: 'not_done', label: 'Not done' },
-  { value: 'issue', label: 'Issue' },
-];
-
-/**
- * Daily checklist items, in the order they are done. `kind` check =
- * Done / Not done / Issue, yesno = Yes / No.
- */
-export const CHECKS: { key: string; label: string; kind: 'check' | 'yesno' }[] = [
-  { key: 'monitor_wifi_off', label: 'Monitor Wi-Fi off during capture', kind: 'check' },
-  { key: 'capture_running', label: 'Capture window still running (dumpcap)', kind: 'check' },
-  { key: 'files_corrected', label: "Yesterday's files corrected, all PASS", kind: 'check' },
-  { key: 'drops_zero', label: 'Drops = 0 (capinfos, all files)', kind: 'check' },
-  { key: 'chrony_am', label: 'Pi chronyc tracking saved (AM)', kind: 'check' },
-  { key: 'chrony_pm', label: 'Pi chronyc tracking saved (PM)', kind: 'check' },
-  { key: 'stripchart_saved', label: 'Monitor stripchart saved', kind: 'check' },
-  { key: 'dnsmasq_saved', label: 'dnsmasq leases + log saved', kind: 'check' },
-  { key: 'telemetry_ok', label: 'Pi telemetry log OK', kind: 'check' },
-  { key: 'backup_copied', label: 'Backup copied', kind: 'check' },
-  { key: 'rain_plate_dried', label: 'Rain plate dried', kind: 'check' },
-  { key: 'soil_pot_ok', label: 'Soil pot OK', kind: 'check' },
-  { key: 'unknown_device', label: 'Unknown device in .240–.250 (other than the HUB)?', kind: 'yesno' },
-];
-
-/** "Daily checklist" tab, Commands section. */
-export const CHECKLIST_COMMANDS = [
-  'Pi:  chronyc tracking > ~/evidence/chrony_$(date +%F_%H%M).txt',
-  'Pi:  cp /var/lib/misc/dnsmasq.leases ~/evidence/leases_$(date +%F).txt ; journalctl -u dnsmasq --since today > ~/evidence/dhcp_$(date +%F).txt',
-  'Monitor:  w32tm /stripchart /computer:192.168.0.50 /samples:30 /period:10 /dataonly > C:\\captures\\evidence\\stripchart_<date>.txt',
-  'Monitor:  python correct_timestamps.py C:\\captures\\<yesterday>*.pcapng --out C:\\captures\\corrected   (every file PASS? then upload correction_summary.csv on the Captures page)',
-  'Monitor:  capinfos C:\\captures\\<yesterday>*.pcapng   (dropped packets must be 0 for every file)',
 ];
 
 /** "Alexa queries" tab. */
@@ -218,7 +182,7 @@ export const SCHEDULE_CODES: [string, string][] = [
 export const HOW_TO_USE: [string, string][] = [
   ['Purpose', 'Plan every benign activity in advance and record exactly when it happened. The run log is the ground truth for event labels in the dataset.'],
   ['Times', 'All times are India time (IST, Asia/Kolkata), 24-hour, with seconds. Use a phone with automatic network time ON.'],
-  ['Pages', 'Today → the day\'s activities with a Log it button for each. Progress → the 14-day run so far. Schedule → the planned activities. Run log → every event. Daily checklist → evidence to save every day. Captures → the hourly files and their timestamp correction. Device map / Device tracker → the hardware.'],
+  ['Pages', 'Today → the day\'s activities with a Log it button for each. Progress → the 14-day run so far. Schedule → the planned activities. Run log → every event. Device map / Device tracker → the hardware.'],
   ['Scripted events', 'On the Today page press Log it when you START the activity: the time is recorded to the second. Press End now when a timed activity (camera, music, T310) ends. A slot with no log 15 minutes after its planned time shows as missed.'],
   ['Unscripted events', 'Use Log unscripted event for everything else: power cut, router/Pi reboot, firmware update, someone touching a device, visitors, a device reacting on its own (e.g. camera motion upload), Wi-Fi changes. A note is required.'],
   ['Schedule rule', 'Each day of the run (13–27 Nov) has its own schedule, shown on the Today page. Capture runs Fri 13 Nov 16:30 to Fri 27 Nov 16:30. Activities on weekdays 09:00–17:00 only (Saturday: 4 short app activities; Sunday idle). App activities (plugs, camera, Echo music) always from a phone on MOBILE DATA. The schedule can only be changed with a reason, and every change is kept.'],

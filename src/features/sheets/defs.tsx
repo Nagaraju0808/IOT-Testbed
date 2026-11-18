@@ -4,12 +4,12 @@
  */
 import { Badge, StatusBadge } from '@/components/ui/Badge';
 import { Mono } from '@/components/ui/Layout';
-import { ACTION_OPTIONS, CHECK_OPTIONS, DEVICE_STATUS, METHOD_OPTIONS, SCRIPTED, YES_NO } from '@/features/options';
-import type { FieldDef, ResourceDef } from '@/features/resources/types';
+import { ACTION_OPTIONS, DEVICE_STATUS, METHOD_OPTIONS, SCRIPTED } from '@/features/options';
+import type { ResourceDef } from '@/features/resources/types';
 import { scheduleLabel, type Lookups } from '@/hooks/useLookups';
-import type { ActivitySchedule, ChecklistEntry, Device, DeviceMapEntry, RunLogEntry } from '@/types/db';
-import { formatDate, todayInTz } from '@/utils/time';
-import { ALEXA_QUERIES, CHECKS, SCHEDULE_METHODS } from './data';
+import type { ActivitySchedule, Device, DeviceMapEntry, RunLogEntry } from '@/types/db';
+import { todayInTz } from '@/utils/time';
+import { ALEXA_QUERIES, SCHEDULE_METHODS } from './data';
 import { CodeContext, SlotContext } from './context';
 
 /** YYYY-MM-DD -> DD-MM-YYYY (the sheets' date format). */
@@ -351,96 +351,3 @@ export const runLogDef: ResourceDef<RunLogEntry> = {
     { header: 'notes', value: (r) => r.notes },
   ],
 };
-
-/* ------------------------------------------------------- Daily checklist */
-
-export const CHECK_KEYS = CHECKS.filter((c) => c.kind === 'check').map((c) => c.key) as (keyof ChecklistEntry)[];
-
-/** "Checks done" column: number of checks marked Done. */
-export function checksDone(c: ChecklistEntry): number {
-  return CHECK_KEYS.filter((k) => c[k] === 'done').length;
-}
-
-/** Extra fields that belong right after a check. */
-const CHECK_EXTRAS: Record<string, FieldDef[]> = {
-  files_corrected: [
-    { name: 'files_pass', label: 'Files PASS', type: 'integer', min: 0 },
-    { name: 'files_warn', label: 'Files WARN', type: 'integer', min: 0 },
-    { name: 'files_skip', label: 'Files SKIP', type: 'integer', min: 0 },
-  ],
-  drops_zero: [{ name: 'drops_count', label: 'Dropped packets (capinfos)', type: 'integer', min: 0 }],
-  backup_copied: [{ name: 'backup_location', label: 'Backup copied to', type: 'text', placeholder: 'e.g. External SSD "TESTBED-2", folder 2026-11-16' }],
-};
-
-export function checklistDef(rowsPerDay: Map<string, number>): ResourceDef<ChecklistEntry> {
-  const rowsFor = (c: ChecklistEntry) => rowsPerDay.get(c.check_date) ?? 0;
-  const label = (v: string | null) => [...CHECK_OPTIONS, ...YES_NO].find((o) => o.value === v)?.label ?? '';
-  return {
-    table: 'daily_checklist',
-    title: 'Daily Checklist',
-    singular: 'Day',
-    path: '/checklist',
-    icon: 'validation',
-    eyebrow: 'Evidence to save every day',
-    orderBy: 'check_date',
-    dateField: 'check_date',
-    describe: (c) => `Day ${c.day_no ?? '—'} · ${formatDate(c.check_date)}`,
-    search: (c) => [c.day_no, c.check_date, c.backup_location, c.issues_notes].join(' '),
-    fields: [
-      { name: 'check_date', label: 'Date', type: 'date', required: true, initial: (lk) => todayInTz(lk.tz) },
-      { name: 'day_no', label: 'Day of the run', type: 'integer', min: 1, help: 'Calculated from the run start when it is set.' },
-      ...CHECKS.flatMap((c): FieldDef[] => [
-        { name: c.key, label: c.label, type: 'select', options: c.kind === 'yesno' ? YES_NO : CHECK_OPTIONS },
-        ...(CHECK_EXTRAS[c.key] ?? []),
-      ]),
-      { name: 'issues_notes', label: 'Notes', type: 'textarea', rows: 3 },
-    ],
-    overviewExtra: (c) => (
-      <p className="border-t border-line pt-4 text-sm text-ink-2">
-        Run log rows that day: <b>{rowsFor(c)}</b> · Checks done: <b>{checksDone(c)} / {CHECK_KEYS.length}</b>
-      </p>
-    ),
-    columns: () => [
-      { key: 'day', header: 'Day', render: (c) => c.day_no ?? '—', sortValue: (c) => c.day_no },
-      { key: 'date', header: 'Date', primary: true, render: (c) => <Mono className="whitespace-nowrap font-medium">{c.check_date}</Mono>, sortValue: (c) => c.check_date },
-      {
-        key: 'done',
-        header: 'Checks done',
-        render: (c) => {
-          const n = checksDone(c);
-          return <Badge tone={n === CHECK_KEYS.length ? 'accent' : n === 0 ? 'neutral' : 'amber'}>{n} / {CHECK_KEYS.length}</Badge>;
-        },
-        sortValue: (c) => checksDone(c),
-      },
-      {
-        key: 'issues',
-        header: 'Issues',
-        render: (c) => {
-          const n = CHECK_KEYS.filter((k) => c[k] === 'issue').length;
-          return n ? <Badge tone="danger">{n} issue{n > 1 ? 's' : ''}</Badge> : '';
-        },
-      },
-      {
-        key: 'files',
-        header: 'PASS / WARN / SKIP',
-        render: (c) => (c.files_pass ?? c.files_warn ?? c.files_skip) != null ? <Mono>{c.files_pass ?? 0} / {c.files_warn ?? 0} / {c.files_skip ?? 0}</Mono> : '',
-        hideOnMobile: true,
-      },
-      { key: 'drops', header: 'Drops', className: 'text-right', render: (c) => (c.drops_count == null ? '' : <Mono className={c.drops_count ? 'text-negative' : ''}>{c.drops_count}</Mono>), hideOnMobile: true },
-      { key: 'unknown', header: 'Unknown device?', render: (c) => (c.unknown_device === 'yes' ? <Badge tone="danger">Yes</Badge> : c.unknown_device === 'no' ? 'No' : '') },
-      { key: 'rows', header: 'Run log rows', className: 'text-right', render: (c) => <Mono>{rowsFor(c)}</Mono>, sortValue: (c) => rowsFor(c) },
-      { key: 'notes', header: 'Notes', render: (c) => <span className="line-clamp-2 text-ink-3">{c.issues_notes ?? ''}</span>, hideOnMobile: true },
-    ],
-    csv: () => [
-      { header: 'Day', value: (c) => c.day_no },
-      { header: 'Date', value: (c) => c.check_date },
-      ...CHECKS.flatMap((k) => [
-        { header: k.label, value: (c: ChecklistEntry) => label(c[k.key as keyof ChecklistEntry] as string | null) },
-        ...(CHECK_EXTRAS[k.key] ?? []).map((f) => ({ header: f.label, value: (c: ChecklistEntry) => c[f.name as keyof ChecklistEntry] })),
-      ]),
-      { header: 'Run log rows that day', value: (c) => rowsFor(c) },
-      { header: 'Checks done', value: (c) => checksDone(c) },
-      { header: 'Notes', value: (c) => c.issues_notes },
-    ],
-  };
-}

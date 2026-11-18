@@ -3,12 +3,11 @@ import { csvCell, parseCsv, toCsv } from '@/utils/csv';
 import { formatDuration, hoursBetween, isoToLocalInput, localInputToIso, todayInTz } from '@/utils/time';
 import { checkPublicKey, ConfigError } from '@/lib/env';
 import { ACTIONS, ALEXA_QUERIES, alexaQueriesIn, nextAlexaQueries, SCHEDULE_SEED, weekdayIndex } from '@/features/sheets/data';
-import { parseCorrectionSummary, startFromFilename } from '@/features/sheets/captures';
 import { scheduledEventValues } from '@/features/sheets/logging';
 import { dayTypeOf, nextSlot, runDay, runProgress, scheduleFor, slotsFor } from '@/features/sheets/today';
-import { checksDone, nearestScheduleRow, sheetDate } from '@/features/sheets/defs';
+import { nearestScheduleRow, sheetDate } from '@/features/sheets/defs';
 import { basicErrors, fromFormValue } from '@/features/resources/formValues';
-import type { ActivitySchedule, ChecklistEntry, RunLogEntry } from '@/types/db';
+import type { ActivitySchedule, RunLogEntry } from '@/types/db';
 
 describe('CSV download', () => {
   it('quotes commas, quotes and newlines', () => {
@@ -84,12 +83,6 @@ describe('sheet reference data', () => {
     expect(nextAlexaQueries(4)).toEqual([5, 6]);
     expect(nextAlexaQueries(11)).toEqual([12, 1]);
     expect(nextAlexaQueries(12)).toEqual([1, 2]);
-  });
-
-  it('counts checks done, ignoring the Yes/No item', () => {
-    const c = { capture_running: 'done', drops_zero: 'done', chrony_am: 'issue', chrony_pm: null, stripchart_saved: 'not_done',
-      dnsmasq_saved: 'done', unknown_device: 'yes', telemetry_ok: 'done', backup_copied: null, monitor_wifi_off: 'done' } as unknown as ChecklistEntry;
-    expect(checksDone(c)).toBe(5);
   });
 
   it('uses the sheet date format', () => {
@@ -202,27 +195,6 @@ describe('14-day run progress', () => {
     // LIGHTS_ON is planned only 10 times: the target of 30 cannot be reached
     expect(by('LIGHTS_ON')).toMatchObject({ plannedTotal: 10, status: 'cannot_reach' });
     expect(by('SMOKE_TEST')).toMatchObject({ plannedTotal: 2, target: null, status: 'no_target' });
-  });
-});
-
-describe('correction_summary.csv', () => {
-  it('reads the start time from dumpcap and dated file names', () => {
-    expect(startFromFilename('ben_00003_20261116100000.pcapng')).toBe('2026-11-16T10:00:00');
-    expect(startFromFilename('2026-11-16_10-00.pcapng')).toBe('2026-11-16T10:00:00');
-    expect(startFromFilename('capture.pcapng')).toBeNull();
-  });
-
-  it('parses rows, converts the IST start to UTC and reports bad lines', () => {
-    const csv = [
-      'file,duration_min,packets,exchanges_used,exchanges_per_min,max_gap_s,offset_min_ms,offset_max_ms,drift_ppm,residual_median_ms,residual_max_ms,status,warnings',
-      'C:\\captures\\ben_00001_20261116090000.pcapng,60.0,18234,58,0.97,75.2,-1.8,2.3,4.1,0.4,1.9,PASS,',
-      'bad name.pcapng,60,1,1,1,1,1,1,1,1,1,PASS,',
-    ].join('\n');
-    const p = parseCorrectionSummary(csv, 'Asia/Kolkata');
-    expect(p.rows).toHaveLength(1);
-    expect(p.rows[0]).toMatchObject({ filename: 'ben_00001_20261116090000.pcapng', started_at: '2026-11-16T03:30:00.000Z', stopped_at: '2026-11-16T04:30:00.000Z', packets: '18234', status: 'PASS' });
-    expect(p.problems[0]).toMatch(/Line 3/);
-    expect(parseCorrectionSummary('file,packets\nx,1', 'Asia/Kolkata').problems[0]).toMatch(/Missing columns/);
   });
 });
 

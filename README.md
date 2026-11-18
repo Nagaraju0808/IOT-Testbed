@@ -8,9 +8,7 @@ the team's two spreadsheets and contains **only their features**:
 | **Today** | Main page during the 14-day run: today's planned activities with **Log it** (start time to the second), **End now** for timed ones, missed after 15 min, **Log unscripted event** (note required), "Day X of 14" |
 | **Progress** | Per day planned / logged / missed; per activity type logged vs the target of 30 (smoke test: no target), with warnings |
 | **Run Log** | Every event: date, start/end (IST, seconds), device codes, action, method, scripted, operator, schedule row, notes. Filters + Export CSV for labelling |
-| **Daily Checklist** | Daily evidence items (Wi-Fi off, capture running, files corrected PASS/WARN/SKIP, drops, backup + where, unknown device, rain plate, soil pot …); day number from the run start |
 | **Schedule** | The planned activities (weekday / Saturday / Sunday) stored in the database; every edit needs a reason and keeps the old values |
-| **Captures** | Hourly capture files; upload `correction_summary.csv` to create/update one row per file |
 | **Device Map** | Device codes used in the Run log; warns when the Device Tracker disagrees on IP or firmware |
 | **Device Tracker** | *IoT DDoS Testbed — Device Tracker.xlsx* (linked to Device map codes) |
 | **How to use** | Rules + the daily commands |
@@ -42,8 +40,7 @@ npm run build
 ## Changing the reference content
 
 The activity schedule is data: change it on the Schedule page (a reason is
-required). Alexa queries, drop-down lists (actions, methods), checklist
-items and how-to-use text live in `src/features/sheets/data.ts`. Edit,
+required). Alexa queries, drop-down lists (actions, methods) and how-to-use text live in `src/features/sheets/data.ts`. Edit,
 commit and push.
 
 ## Project structure

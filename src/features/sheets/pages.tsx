@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/Badge';
-import { Button, LinkButton } from '@/components/ui/Button';
+import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Card, Mono, PageHeader } from '@/components/ui/Layout';
 import { ErrorState, LoadingBlock } from '@/components/ui/States';
@@ -10,19 +10,18 @@ import { useLookups } from '@/hooks/useLookups';
 import { ResourceDetailPage } from '@/features/resources/ResourceDetailPage';
 import { ResourceForm } from '@/features/resources/ResourceForm';
 import { ResourceListPage } from '@/features/resources/ResourceListPage';
-import type { ActivitySchedule, ChecklistEntry, Device, RunLogEntry } from '@/types/db';
+import type { ActivitySchedule, Device, RunLogEntry } from '@/types/db';
 import { formatDate, todayInTz, tzLabel } from '@/utils/time';
 import {
-  ACTIVITY_DURATION_MIN, ALEXA_NOTE, ALEXA_QUERIES, CHECKLIST_COMMANDS, CHECKS, HOW_TO_USE, ONE_ROW_PER_DEVICE, SCHEDULE_CODES, SCHEDULE_NOTE, SMOKE_TEST_KEY, WEEKDAYS,
+  ACTIVITY_DURATION_MIN, ALEXA_NOTE, ALEXA_QUERIES, HOW_TO_USE, ONE_ROW_PER_DEVICE, SCHEDULE_CODES, SCHEDULE_NOTE, SMOKE_TEST_KEY, WEEKDAYS,
   alexaQueriesIn, nextAlexaQueries, weekdayIndex,
 } from './data';
-import { CHECK_KEYS, checklistDef, checksDone, deviceDef, deviceMapDef, methodLabel, nowHms, runLogDef, scheduleDef } from './defs';
+import { deviceDef, deviceMapDef, methodLabel, nowHms, runLogDef, scheduleDef } from './defs';
 import { lastQueryNo, NoteDialog, slotDevices, slotQueryNo, UnscriptedDialog, useLogActions } from './logging';
 import { activityWarnings, RunStartForm, runDayLabel } from './run';
 import { dayTypeOf, minutesOf, nextSlot, runDates, runDay, runProgress, slotsFor, type Slot } from './today';
 
 export { ProgressPage } from './run';
-export { CapturesPage } from './captures';
 
 const fmtMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 
@@ -188,7 +187,6 @@ function SlotRow({ slot, isNext, date, log, onNote, lastQuery }: { slot: Slot; i
 export function TodayPage() {
   const lk = useLookups();
   const runLog = useRows<RunLogEntry>('run_log', { orderBy: 'event_date', limit: 10000 });
-  const checklists = useRows<ChecklistEntry>('daily_checklist', { orderBy: 'check_date', limit: 60 });
   const now = useNow();
   const [noteRow, setNoteRow] = useState<RunLogEntry | null>(null);
   const [unscripted, setUnscripted] = useState(false);
@@ -197,11 +195,10 @@ export function TodayPage() {
   const today = todayInTz(lk.tz, now);
   const hms = nowHms(lk.tz, now);
 
-  if (runLog.isLoading || checklists.isLoading || lk.isLoading) return <LoadingBlock />;
+  if (runLog.isLoading || lk.isLoading) return <LoadingBlock />;
   if (runLog.error) return <ErrorState error={runLog.error} onRetry={() => runLog.refetch()} />;
 
   const todays = rows.filter((r) => r.event_date === today && !r.deleted_at).sort((a, b) => a.start_time.localeCompare(b.start_time));
-  const checklist = (checklists.data ?? []).find((c) => c.check_date === today);
   const slots = slotsFor(today, lk.schedule, rows, hms);
   const next = nextSlot(slots, hms);
   const due = slots.filter((s) => s.state !== 'later' && s.state !== 'due');
@@ -230,9 +227,6 @@ export function TodayPage() {
           <Button variant="primary" icon="plus" className="min-h-10 flex-1 md:flex-none" onClick={() => setUnscripted(true)}>
             Log unscripted event
           </Button>
-          <LinkButton to={checklist ? `/checklist/${checklist.id}` : `/checklist?new=1&check_date=${today}`} icon="validation" className="min-h-10 flex-1 md:flex-none">
-            {checklist ? "Today's checklist" : 'Start checklist'}
-          </LinkButton>
         </div>
       </header>
 
@@ -250,14 +244,13 @@ export function TodayPage() {
         </Link>
       )}
 
-      <section aria-label="Today in figures" className="card grid grid-cols-2 md:grid-cols-4">
+      <section aria-label="Today in figures" className="card grid grid-cols-3">
         {[
           { label: 'Activities logged', value: `${logged}`, unit: `/ ${due.length} due`, lead: true },
           { label: 'Missed', value: String(missed.length), unit: '', bad: missed.length > 0 },
           { label: 'Events today', value: String(todays.length), unit: unscriptedToday.length ? `${unscriptedToday.length} unscripted` : '' },
-          { label: 'Checks done', value: String(checklist ? checksDone(checklist) : 0), unit: `/ ${CHECK_KEYS.length}` },
         ].map((k, i) => (
-          <div key={k.label} className={`flex flex-col gap-1 p-4 md:p-6 ${i % 2 ? 'border-l border-line' : ''} ${i === 2 ? 'border-t border-line md:border-l md:border-t-0' : ''} ${i === 3 ? 'border-t border-line md:border-t-0' : ''}`}>
+          <div key={k.label} className={`flex min-w-0 flex-col gap-1 p-4 md:p-6 ${i ? 'border-l border-line' : ''}`}>
             <span className="text-[13px] text-muted">{k.label}</span>
             <span className={`font-mono tracking-[-0.02em] ${k.lead ? 'text-[30px] leading-9' : 'text-xl leading-9'} ${k.bad ? 'text-negative' : ''}`}>
               {k.value}
@@ -323,32 +316,6 @@ export function TodayPage() {
           <Card title="Next Alexa queries" actions={<Link to="/schedule#alexa" className="text-[13px] text-muted no-underline hover:text-ink">All 12</Link>}>
             <NextAlexa rows={rows} slots={slots} />
             <p className="text-xs text-muted">Log it on an ALEXA row fills in the query #. {ALEXA_NOTE}</p>
-          </Card>
-
-          <Card
-            title="Today's checklist"
-            actions={
-              <Link to={checklist ? `/checklist/${checklist.id}` : `/checklist?new=1&check_date=${today}`} className="text-[13px] text-muted no-underline hover:text-ink">
-                {checklist ? 'Open' : 'Start'}
-              </Link>
-            }
-          >
-            <ul className="flex flex-col">
-              {CHECKS.map((c) => {
-                const v = checklist ? (checklist[c.key as keyof ChecklistEntry] as string | null) : null;
-                return (
-                  <li key={c.key} className="flex items-center gap-3 border-t border-rule py-2 text-[13px] first:border-t-0 first:pt-0">
-                    <span className="min-w-0 flex-1 text-ink-2">{c.label}</span>
-                    {v === 'done' ? <span className="text-ink">Done</span>
-                      : v === 'issue' ? <Badge tone="danger">Issue</Badge>
-                      : v === 'not_done' ? <span className="text-warning">Not done</span>
-                      : v === 'yes' ? <Badge tone="danger">Yes</Badge>
-                      : v === 'no' ? <span className="text-ink">No</span>
-                      : <span className="text-muted">—</span>}
-                  </li>
-                );
-              })}
-            </ul>
           </Card>
         </div>
       </div>
@@ -514,15 +481,6 @@ export function HelpPage() {
             ))}
           </dl>
         </Card>
-        <Card title="Daily commands">
-          <ul className="flex flex-col gap-2">
-            {CHECKLIST_COMMANDS.map((c) => (
-              <li key={c}>
-                <code className="block break-all rounded-md bg-hover p-3 font-mono text-[13px] leading-5 text-ink-2">{c}</code>
-              </li>
-            ))}
-          </ul>
-        </Card>
       </div>
     </div>
   );
@@ -565,38 +523,4 @@ export function DeviceMapPage() {
       }}
     />
   );
-}
-
-function useChecklistDef() {
-  const runLog = useRows<RunLogEntry>('run_log', { orderBy: 'event_date', limit: 10000 });
-  return useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const r of runLog.data ?? []) if (!r.deleted_at) counts.set(r.event_date, (counts.get(r.event_date) ?? 0) + 1);
-    return checklistDef(counts);
-  }, [runLog.data]);
-}
-
-export function ChecklistPage() {
-  const def = useChecklistDef();
-  return (
-    <ResourceListPage
-      def={def}
-      below={
-        <Card title="Commands for the evidence">
-          <ul className="flex flex-col gap-2">
-            {CHECKLIST_COMMANDS.map((c) => (
-              <li key={c}>
-                <code className="block break-all rounded-md bg-hover p-3 font-mono text-[13px] leading-5 text-ink-2">{c}</code>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      }
-    />
-  );
-}
-
-export function ChecklistDetail() {
-  const def = useChecklistDef();
-  return <ResourceDetailPage def={def} />;
 }

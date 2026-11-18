@@ -118,33 +118,6 @@ function buildRunLog(): Row[] {
   return rows.map((r, i) => ({ ...meta(`00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `E${String(i + 1).padStart(4, '0')}`, `${r.event_date}T05:00:00Z`, r.operator_id as string), ...r, device_name: deviceName(r.device_codes as string[]) }));
 }
 
-function buildCaptures(): Row[] {
-  const day = addDays(todayInTz(TZ), -1);
-  return Array.from({ length: 6 }, (_, i) => {
-    const h = 9 + i;
-    const start = new Date(Date.parse(`${day}T${String(h).padStart(2, '0')}:00:00+05:30`));
-    const warn = i === 4;
-    return {
-      ...meta(`a0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `CAP-${String(i + 1).padStart(3, '0')}`),
-      filename: `ben_${String(i + 1).padStart(5, '0')}_${day.replace(/-/g, '')}${String(h).padStart(2, '0')}0000.pcapng`,
-      started_at: start.toISOString(), stopped_at: new Date(start.getTime() + 3600000).toISOString(), traffic_class: 'benign', phase_code: 'A',
-      corr_duration_min: 60, corr_packets: 17000 + i * 911, exchanges_used: 58 - i, exchanges_per_min: 0.97, max_gap_s: warn ? 74.5 : 31.2,
-      offset_min_ms: -1.8 + i / 10, offset_max_ms: 2.4, drift_ppm: 4.1, residual_median_ms: 0.42, residual_max_ms: warn ? 3.9 : 1.6,
-      correction_status: warn ? 'WARN' : 'PASS', correction_warnings: warn ? 'max gap above 60 s' : null, correction_imported_at: new Date().toISOString(),
-    };
-  });
-}
-
-function buildChecklist(): Row[] {
-  const today = todayInTz(TZ);
-  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
-  const all = (v: string) => ({ monitor_wifi_off: v, capture_running: v, files_corrected: v, drops_zero: v, chrony_am: v, chrony_pm: v, stripchart_saved: v, dnsmasq_saved: v, telemetry_ok: v, backup_copied: v, rain_plate_dried: v, soil_pot_ok: v });
-  return [
-    { ...meta('c0000000-0000-4000-8000-000000000001', 'DAY-001'), day_no: 1, check_date: yesterday, ...all('done'), drops_zero: 'issue', unknown_device: 'no', issues_notes: 'One file reported 12 dropped packets at 13:52 during the Pi reboot.' },
-    { ...meta('c0000000-0000-4000-8000-000000000002', 'DAY-002'), day_no: 2, check_date: today, ...all(null as unknown as string), capture_running: 'done', drops_zero: 'done', chrony_am: 'done', unknown_device: 'no', issues_notes: null },
-  ];
-}
-
 let store: Record<string, Row[]> | null = null;
 /** Built on first use only, so a production build (where PREVIEW is false) drops all of it. */
 function data(): Record<string, Row[]> {
@@ -160,13 +133,11 @@ function data(): Record<string, Row[]> {
     { key: 'benign_run.target_per_activity', value: 30, description: '', updated_at: '', updated_by: null },
   ],
   activity_schedule: SCHEDULE,
-  captures: buildCaptures(),
   device_map: MAP.map(([code, device, ip, mac, role, firmware, notes], i) => ({ ...meta(`d0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, code), device, ip, mac, role, firmware, notes })),
   devices: DEVICES.map(([serial_no, category, name, make_model, quantity, role, firmware_version, ip_identifier, mac_identifier], i) => ({
     ...meta(`e0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, `DEV-${String(i + 1).padStart(3, '0')}`), serial_no, category, name, make_model, quantity, role, firmware_version, ip_identifier, mac_identifier, recorded_status: 'online', status_recorded_at: null, notes: null,
   })),
   run_log: buildRunLog(),
-  daily_checklist: buildChecklist(),
   audit_log: [],
   device_changes: [],
   });
@@ -243,25 +214,4 @@ export function previewSetSetting(key: string, value: unknown) {
   const row = data().app_settings.find((r) => r.key === key);
   if (row) row.value = value;
   else data().app_settings.push({ key, value, description: '', updated_at: '', updated_by: JAYASREE });
-}
-
-export function previewImportCaptures(rows: Row[]): { created: number; updated: number } {
-  const caps = data().captures;
-  let created = 0;
-  let updated = 0;
-  for (const v of rows) {
-    let r = caps.find((c) => String(c.filename).toLowerCase() === String(v.filename).toLowerCase());
-    if (!r) {
-      r = { ...meta(crypto.randomUUID(), `CAP-${String(caps.length + 1).padStart(3, '0')}`, new Date().toISOString()), filename: v.filename, started_at: v.started_at, stopped_at: v.stopped_at, traffic_class: 'benign', phase_code: 'A' };
-      caps.push(r);
-      created++;
-    } else updated++;
-    const n = (k: string) => (v[k] === '' || v[k] == null ? null : Number(v[k]));
-    Object.assign(r, {
-      corr_duration_min: n('duration_min'), corr_packets: n('packets'), exchanges_used: n('exchanges_used'), exchanges_per_min: n('exchanges_per_min'), max_gap_s: n('max_gap_s'),
-      offset_min_ms: n('offset_min_ms'), offset_max_ms: n('offset_max_ms'), drift_ppm: n('drift_ppm'), residual_median_ms: n('residual_median_ms'), residual_max_ms: n('residual_max_ms'),
-      correction_status: v.status ? String(v.status).toUpperCase() : null, correction_warnings: v.warnings || null, correction_imported_at: new Date().toISOString(),
-    });
-  }
-  return { created, updated };
 }
