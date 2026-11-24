@@ -17,6 +17,7 @@ import {
   alexaQueriesIn, nextAlexaQueries, weekdayIndex,
 } from './data';
 import { deviceDef, deviceMapDef, methodLabel, nowHms, runLogDef, scheduleDef } from './defs';
+import { ActivityTimer } from './timer';
 import { lastQueryNo, NoteDialog, slotDevices, slotQueryNo, UnscriptedDialog, useLogActions } from './logging';
 import { activityWarnings, RunStartForm, runDayLabel } from './run';
 import { dayTypeOf, minutesOf, nextSlot, runDates, runDay, runProgress, slotsFor, type Slot } from './today';
@@ -103,7 +104,7 @@ function PlannedVsLogged({ slots, rows, now }: { slots: Slot[]; rows: RunLogEntr
 const STATE_LABEL: Record<Slot['state'], string> = { logged: 'Logged', partial: 'Partly logged', missed: 'Missed', due: 'Now', later: '' };
 
 /** One planned activity: what to do, its devices, its logged rows and the buttons. */
-function SlotRow({ slot, isNext, date, log, onNote, lastQuery }: { slot: Slot; isNext: boolean; date: string; log: ReturnType<typeof useLogActions>; onNote: (r: RunLogEntry) => void; lastQuery: number | null }) {
+function SlotRow({ slot, isNext, date, log, onNote, lastQuery, now }: { slot: Slot; isNext: boolean; date: string; log: ReturnType<typeof useLogActions>; onNote: (r: RunLogEntry) => void; lastQuery: number | null; now: string }) {
   const s = slot.schedule;
   const timed = ACTIVITY_DURATION_MIN[s.activity_key];
   // a doors slot whose text names the smoke test on a Wednesday also offers it
@@ -154,6 +155,7 @@ function SlotRow({ slot, isNext, date, log, onNote, lastQuery }: { slot: Slot; i
                   {r.notes ? 'Edit note' : 'Note'}
                 </Button>
               </span>
+              {timed && !r.end_time && r.event_date === date && <ActivityTimer rowId={r.id} start={r.start_time} now={now} minutes={timed} />}
             </li>
           ))}
         </ul>
@@ -288,7 +290,7 @@ export function TodayPage() {
               </p>
               <ol className="flex flex-col">
                 {slots.map((s) => (
-                  <SlotRow key={s.schedule.id} slot={s} isNext={s === next} date={today} log={log} onNote={setNoteRow} lastQuery={lastQueryNo(rows)} />
+                  <SlotRow key={s.schedule.id} slot={s} isNext={s === next} date={today} log={log} onNote={setNoteRow} lastQuery={lastQueryNo(rows)} now={hms} />
                 ))}
               </ol>
             </>

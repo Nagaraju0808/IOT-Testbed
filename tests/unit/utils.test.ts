@@ -6,6 +6,7 @@ import { ACTIONS, ALEXA_QUERIES, alexaQueriesIn, nextAlexaQueries, SCHEDULE_SEED
 import { scheduledEventValues } from '@/features/sheets/logging';
 import { dayTypeOf, nextSlot, runDay, runProgress, scheduleFor, slotsFor } from '@/features/sheets/today';
 import { nearestScheduleRow, sheetDate } from '@/features/sheets/defs';
+import { elapsedSeconds } from '@/features/sheets/timer';
 import { basicErrors, fromFormValue } from '@/features/resources/formValues';
 import type { ActivitySchedule, RunLogEntry } from '@/types/db';
 
@@ -144,6 +145,11 @@ describe('schedule for a day', () => {
     const alexa = { ...at('weekday', '09:45'), description: 'Alexa, 2 queries: "Tell me a joke" then "What\'s 25 times 4?"' };
     expect(scheduledEventValues(alexa, o).alexa_query_no).toBe(7);
     expect(scheduledEventValues(alexa, { ...o, index: 1 }).alexa_query_no).toBe(8);
+  });
+
+  it('counts a timed activity from its start time', () => {
+    expect(elapsedSeconds('09:35:51', '09:37:43')).toBe(112);
+    expect(elapsedSeconds('09:35:51', '09:35:00')).toBe(0); // clock not yet at the start
   });
 
   it('finds the schedule row of an event added on the Run log page', () => {
