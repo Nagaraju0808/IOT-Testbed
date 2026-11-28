@@ -78,11 +78,11 @@ describe('main-run reference data', () => {
 });
 
 describe('main-run phase & scheduling logic', () => {
-  const e2Event = PLANNED_EVENTS[0]; // Sat seq 1, E2: 19:50 / 20:00 / 20:02 / null / 20:27
-  const e4Event = PLANNED_EVENTS[2]; // Sat seq 3, E4: 21:12 / 21:22 / 21:24 / 21:26 / 21:51
+  const e2Event = PLANNED_EVENTS[0]; // Sat seq 1, E2: 20:20 / 20:30 / 20:32 / null / 20:57
+  const e4Event = PLANNED_EVENTS[2]; // Sat seq 3, E4: 21:42 / 21:52 / 21:54 / 21:56 / 22:21
 
   it('computes phases for E2 without replug_wait', () => {
-    expect(getEventPhase(e2Event, undefined, '19:45:00')).toMatchObject({
+    expect(getEventPhase(e2Event, undefined, '20:15:00')).toMatchObject({
       phase: 'pending',
       remainingSec: 300,
     });
@@ -151,16 +151,16 @@ describe('main-run phase & scheduling logic', () => {
     expect(shifted[1]).toEqual(day1[1]);
     expect(shifted[2]).toMatchObject({
       id: day1[2].id,
-      baseline: '21:22',
-      action: '21:32',
-      backOn: '21:34',
-      replug: '21:36',
-      recoveryEnd: '22:01',
+      baseline: '21:52',
+      action: '22:02',
+      backOn: '22:04',
+      replug: '22:06',
+      recoveryEnd: '22:31',
     });
     expect(shifted[3]).toMatchObject({
-      baseline: '22:04',
+      baseline: '22:34',
       replug: null,
-      recoveryEnd: '22:41',
+      recoveryEnd: '23:11',
     });
   });
 
@@ -223,11 +223,11 @@ describe('main-run phase & scheduling logic', () => {
       '2026-11-28',
       '1',
       'E2 router reboot',
-      '19:50',
-      '20:00',
-      '20:02',
+      '20:20',
+      '20:30',
+      '20:32',
       '',
-      '20:27',
+      '20:57',
       '19:50:02',
       '20:00:05',
       '20:02:06',
@@ -275,7 +275,7 @@ describe('useMainRunStore', () => {
       actualBaseline: '19:50:01',
       notes: 'Nominal',
     });
-    expect(result.current.events.find((e) => e.id === '2026-11-28-2')?.baseline).toBe('20:33');
+    expect(result.current.events.find((e) => e.id === '2026-11-28-2')?.baseline).toBe('21:03');
     expect(result.current.state.checklists['2026-11-28']['board-a-lamp']).toBe(true);
     expect(result.current.state.devicesOnline['2026-11-28']['ESP32-01']).toBe(true);
     expect(result.current.state.dailyMeta['2026-11-28'].chronycOffset).toBe('+0.000123s');

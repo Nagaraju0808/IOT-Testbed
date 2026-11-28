@@ -75,7 +75,7 @@ export const MAIN_RUN_DAYS: MainRunDay[] = [
     label: 'Sat 28 Nov',
     title: 'Day 1 · Sat 28 Nov (Events 1–5)',
     isIdle: false,
-    note: 'Capture may start as early as 16:05. Everything before 19:50 is pre-run time: log every action with its time. First quiet baseline starts at 19:50. Stop capture after 23:15. Before 19:50 Pi must show eth1 and working ping.',
+    note: 'The capture started at 16:30 and runs continuously until Wednesday evening. Do not press Ctrl+C at 23:45. Before 20:20, the Pi must show eth1 and a working ping. E4 at 21:52 needs two people at the Pi, and the replug is at 21:56.',
     defaultCaptureFile: 'C:\\main_run\\main_day1.pcapng',
   },
   {
@@ -137,11 +137,11 @@ type EventRowTuple = [
 
 const RAW_PLANNED_EVENTS: EventRowTuple[] = [
   // Sat 28 Nov (2026-11-28)
-  ['2026-11-28', 1, 'E2', '19:50', '20:00', '20:02', null, '20:27'],
-  ['2026-11-28', 2, 'E1', '20:28', '20:38', '20:40', null, '21:05'],
-  ['2026-11-28', 3, 'E4', '21:12', '21:22', '21:24', '21:26', '21:51'],
-  ['2026-11-28', 4, 'E3', '21:54', '22:04', '22:06', null, '22:31'],
-  ['2026-11-28', 5, 'E3', '22:38', '22:48', '22:50', null, '23:15'],
+  ['2026-11-28', 1, 'E2', '20:20', '20:30', '20:32', null, '20:57'],
+  ['2026-11-28', 2, 'E1', '20:58', '21:08', '21:10', null, '21:35'],
+  ['2026-11-28', 3, 'E4', '21:42', '21:52', '21:54', '21:56', '22:21'],
+  ['2026-11-28', 4, 'E3', '22:24', '22:34', '22:36', null, '23:01'],
+  ['2026-11-28', 5, 'E3', '23:08', '23:18', '23:20', null, '23:45'],
 
   // Sun 29 Nov (2026-11-29)
   ['2026-11-29', 6, 'E2', '10:00', '10:10', '10:12', null, '10:37'],
