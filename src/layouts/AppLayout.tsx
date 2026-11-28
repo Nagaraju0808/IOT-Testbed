@@ -14,6 +14,7 @@ import { PREVIEW } from '@/lib/preview';
  */
 const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Today', icon: 'dashboard' },
+  { to: '/main-run', label: 'Main Run (4-Day)', icon: 'capture' },
   { to: '/run-log', label: 'Run log', icon: 'report' },
   { to: '/progress', label: 'Progress', icon: 'run' },
   { to: '/schedule', label: 'Schedule', icon: 'schedule' },

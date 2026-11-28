@@ -10,6 +10,7 @@ import {
   DeviceMapDetail, DeviceMapPage, DeviceTrackerDetail, DeviceTrackerPage, HelpPage,
   ProgressPage, RunLogDetail, RunLogPage, ScheduleDetail, SchedulePage, TodayPage,
 } from '@/features/sheets/pages';
+import { MainRunPage } from '@/features/main-run/MainRunPage';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false } },
@@ -42,6 +43,7 @@ const router = createBrowserRouter([
         element: <AppLayout />,
         children: [
           { path: '/', element: <TodayPage /> },
+          { path: '/main-run', element: <MainRunPage /> },
           { path: '/run-log', element: <RunLogPage /> },
           { path: '/run-log/:id', element: <RunLogDetail /> },
           { path: '/schedule', element: <SchedulePage /> },
