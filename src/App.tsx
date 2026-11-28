@@ -8,7 +8,7 @@ import { AppLayout } from '@/layouts/AppLayout';
 import { LoginPage, NotAuthorizedPage, ResetPasswordPage, StatusScreen } from '@/pages/AuthPages';
 import {
   DeviceMapDetail, DeviceMapPage, DeviceTrackerDetail, DeviceTrackerPage, HelpPage,
-  ProgressPage, RunLogDetail, RunLogPage, ScheduleDetail, SchedulePage, TodayPage,
+  ProgressPage, RunLogDetail, RunLogPage, ScheduleDetail, SchedulePage,
 } from '@/features/sheets/pages';
 import { MainRunPage } from '@/features/main-run/MainRunPage';
 
@@ -42,8 +42,8 @@ const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { path: '/', element: <TodayPage /> },
-          { path: '/main-run', element: <MainRunPage /> },
+          { path: '/', element: <MainRunPage /> },
+          { path: '/main-run', element: <Navigate to="/" replace /> },
           { path: '/run-log', element: <RunLogPage /> },
           { path: '/run-log/:id', element: <RunLogDetail /> },
           { path: '/schedule', element: <SchedulePage /> },

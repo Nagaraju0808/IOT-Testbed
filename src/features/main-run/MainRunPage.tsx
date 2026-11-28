@@ -342,6 +342,15 @@ export function MainRunPage() {
                     </span>
                   )}
                 </Button>
+                <Button
+                  size="sm"
+                  variant="subtle"
+                  disabled={!store.canUndo}
+                  onClick={store.undo}
+                  title="Undo last timestamp or schedule shift"
+                >
+                  Undo
+                </Button>
               </div>
 
               {/* E4 inline verification */}
@@ -628,6 +637,17 @@ function TimeCellInput({
       >
         Now
       </button>
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange('')}
+          aria-label={`Clear ${label}`}
+          title="Clear timestamp"
+          className="h-7 rounded border border-line px-1.5 text-[11px] text-muted hover:bg-hover hover:text-ink"
+        >
+          ×
+        </button>
+      )}
     </div>
   );
 }

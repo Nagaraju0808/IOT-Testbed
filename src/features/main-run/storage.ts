@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PREVIEW } from '@/lib/preview';
 import { getConfigError, supabase } from '@/lib/supabase';
 import { DEFAULT_TZ } from '@/utils/time';
@@ -131,6 +131,8 @@ export function applyShiftedTimes(
 export interface MainRunStore {
   state: MainRunState;
   events: PlannedEvent[];
+  canUndo: boolean;
+  undo: () => void;
   recordTimestamp: (eventId: string, field: TimestampField, hms?: string) => void;
   updateEventNote: (eventId: string, notes: string) => void;
   updateEventFlags: (
@@ -274,8 +276,62 @@ export function useMainRunStore(): MainRunStore {
     actualRecoveryEnd: 'actual_recovery_end',
   };
 
+  const [undoStack, setUndoStack] = useState<Array<{
+    records: Record<string, EventRecord>;
+    shiftedTimes: Record<string, ShiftedEventTimes>;
+    touchedIds: string[];
+  }>>([]);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const pushUndo = useCallback((touchedIds: string[]) => {
+    const snap = stateRef.current;
+    setUndoStack((s) => [
+      ...s.slice(-19),
+      { records: snap.records, shiftedTimes: snap.shiftedTimes, touchedIds },
+    ]);
+  }, []);
+
+  const undo = useCallback(() => {
+    setUndoStack((s) => {
+      if (s.length === 0) return s;
+      const last = s[s.length - 1];
+      for (const id of last.touchedIds) {
+        const rec = last.records[id];
+        const ev = EVENT_BY_ID.get(id);
+        const shift = last.shiftedTimes[id];
+        const planned = shift ?? (ev ? { baseline: ev.baseline, action: ev.action, backOn: ev.backOn, replug: ev.replug, recoveryEnd: ev.recoveryEnd } : null);
+        syncEventUpdate(id, {
+          actual_baseline: rec?.actualBaseline || null,
+          actual_action: rec?.actualAction || null,
+          actual_back_on: rec?.actualBackOn || null,
+          actual_replug: rec?.actualReplug || null,
+          actual_recovery_end: rec?.actualRecoveryEnd || null,
+          e4_two_person_ok: Boolean(rec?.e4TwoPerson5s),
+          e4_eth1_ok: Boolean(rec?.e4UsbVerified),
+          e4_ping_ok: Boolean(rec?.e4UsbVerified),
+          notes: rec?.notes || null,
+          ...(planned ? {
+            planned_baseline: planned.baseline,
+            planned_action: planned.action,
+            planned_back_on: planned.backOn,
+            planned_replug: planned.replug,
+            planned_recovery_end: planned.recoveryEnd,
+          } : {}),
+        });
+      }
+      setState((prev) => ({
+        ...prev,
+        records: last.records,
+        shiftedTimes: last.shiftedTimes,
+      }));
+      return s.slice(0, -1);
+    });
+  }, []);
+
   const recordTimestamp = useCallback((eventId: string, field: TimestampField, hms?: string) => {
-    const value = hms ?? nowHmsInIst();
+    const value = hms !== undefined ? hms : nowHmsInIst();
+    pushUndo([eventId]);
     syncEventUpdate(eventId, { [TIMESTAMP_COL[field]]: value || null });
     setState((prev) => ({
       ...prev,
@@ -283,13 +339,14 @@ export function useMainRunStore(): MainRunStore {
         ...prev.records,
         [eventId]: {
           ...prev.records[eventId],
-          [field]: value,
+          [field]: value || undefined,
         },
       },
     }));
-  }, []);
+  }, [pushUndo]);
 
   const updateEventNote = useCallback((eventId: string, notes: string) => {
+    pushUndo([eventId]);
     syncEventUpdate(eventId, { notes: notes || null });
     setState((prev) => ({
       ...prev,
@@ -301,10 +358,11 @@ export function useMainRunStore(): MainRunStore {
         },
       },
     }));
-  }, []);
+  }, [pushUndo]);
 
   const updateEventFlags = useCallback(
     (eventId: string, patch: Partial<Pick<EventRecord, 'e4TwoPerson5s' | 'e4UsbVerified'>>) => {
+      pushUndo([eventId]);
       const dbPatch: Record<string, unknown> = {};
       if (patch.e4TwoPerson5s !== undefined) dbPatch.e4_two_person_ok = patch.e4TwoPerson5s;
       if (patch.e4UsbVerified !== undefined) {
@@ -323,21 +381,29 @@ export function useMainRunStore(): MainRunStore {
         },
       }));
     },
-    [],
+    [pushUndo],
   );
 
   const shiftEventTimes = useCallback((date: string, eventId: string, deltaMin: number) => {
     if (!Number.isFinite(deltaMin) || deltaMin === 0) return;
+    const currentDayEvents = applyShiftedTimes(
+      PLANNED_EVENTS.filter((e) => e.date === date),
+      stateRef.current.shiftedTimes,
+    );
+    const fromIndex = currentDayEvents.findIndex((e) => e.id === eventId);
+    if (fromIndex === -1) return;
+    const touchedIds = currentDayEvents.slice(fromIndex).map((e) => e.id);
+    pushUndo(touchedIds);
     setState((prev) => {
-      const currentDayEvents = applyShiftedTimes(
+      const dayEvents = applyShiftedTimes(
         PLANNED_EVENTS.filter((e) => e.date === date),
         prev.shiftedTimes,
       );
-      const fromIndex = currentDayEvents.findIndex((e) => e.id === eventId);
-      if (fromIndex === -1) return prev;
-      const shifted = shiftDaySchedule(currentDayEvents, fromIndex, deltaMin);
+      const idx = dayEvents.findIndex((e) => e.id === eventId);
+      if (idx === -1) return prev;
+      const shifted = shiftDaySchedule(dayEvents, idx, deltaMin);
       const nextShiftedTimes = { ...prev.shiftedTimes };
-      for (let i = fromIndex; i < shifted.length; i++) {
+      for (let i = idx; i < shifted.length; i++) {
         const ev = shifted[i];
         nextShiftedTimes[ev.id] = {
           baseline: ev.baseline,
@@ -356,7 +422,7 @@ export function useMainRunStore(): MainRunStore {
       }
       return { ...prev, shiftedTimes: nextShiftedTimes };
     });
-  }, []);
+  }, [pushUndo]);
 
   const toggleChecklist = useCallback((date: string, itemId: string) => {
     setState((prev) => {
@@ -464,6 +530,8 @@ export function useMainRunStore(): MainRunStore {
   return {
     state,
     events,
+    canUndo: undoStack.length > 0,
+    undo,
     recordTimestamp,
     updateEventNote,
     updateEventFlags,

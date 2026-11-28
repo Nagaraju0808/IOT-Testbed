@@ -13,7 +13,7 @@ import { ResourceListPage } from '@/features/resources/ResourceListPage';
 import type { ActivitySchedule, Device, RunLogEntry } from '@/types/db';
 import { formatDate, todayInTz, tzLabel } from '@/utils/time';
 import {
-  ACTIVITY_DURATION_MIN, ALEXA_NOTE, ALEXA_QUERIES, HOW_TO_USE, ONE_ROW_PER_DEVICE, SCHEDULE_CODES, SCHEDULE_NOTE, SMOKE_TEST_KEY, WEEKDAYS,
+  ACTIVITY_DURATION_MIN, ALEXA_NOTE, ALEXA_QUERIES, ONE_ROW_PER_DEVICE, SCHEDULE_CODES, SCHEDULE_NOTE, SMOKE_TEST_KEY, WEEKDAYS,
   alexaQueriesIn, nextAlexaQueries, weekdayIndex,
 } from './data';
 import { deviceDef, deviceMapDef, methodLabel, nowHms, runLogDef, scheduleDef } from './defs';
@@ -468,14 +468,25 @@ export const ScheduleDetail = () => <ResourceDetailPage def={scheduleDef} />;
 
 /* ------------------------------------------------------------------- Help */
 
+const MAIN_RUN_RULES: [string, string][] = [
+  ['Schedule', '40 events over 4 days (10 each of E1, E2, E3, E4) plus Wed 2 Dec Idle Day (09:00–18:00). If behind schedule, keep the exact event ORDER and shift remaining times later; always record real times to the second.'],
+  ['E1 · Internet cut', "Unplug the cable in the Pi's USB Ethernet adapter at +10 min, plug back in at +12 min, 25 min recovery (ends +37 min)."],
+  ['E2 · Router reboot', 'Switch the router off at the socket at +10 min, back on at +12 min, 25 min recovery (ends +37 min).'],
+  ['E3 · IoT devices off', 'Switch off Board A (IoT devices and ESP32s) at +10 min, back on at +12 min, 25 min recovery (ends +37 min).'],
+  ['E4 · Full power cut', 'Two people switch off Board A, router wall switch, and Pi wall switch together (within 5 s) at +10 min; power back on at +12 min. At +14 min (2 min after power on), unplug the Pi USB Ethernet adapter, wait 5 s, plug back in, and verify ip -br addr shows eth1 and ping -c3 8.8.8.8 works. 25 min recovery starts from replug (ends +39 min).'],
+  ['Morning checks', 'Test Board A with a lamp (not devices); confirm all 8 visible devices online (ESP32-01, 02, 03, Qubo, Echo, Tapo P110, Wipro plug, Tapo hub); verify Pi ping -c3 8.8.8.8 (0% loss); record chronyc tracking (Pi) and w32tm /stripchart /computer:192.168.0.50 /samples:3 /dataonly (Monitor) offsets.'],
+  ['Capture (dumpcap)', 'Keep Monitor laptop Wi-Fi OFF with nothing else on the switch. Use a new capture file each day (e.g. dumpcap -i "Ethernet 2" -b duration:3600 -w C:\\main_run\\main_day1.pcapng). At end of day, record dropped-packet count and copy to the lab drive.'],
+  ['Baseline & Idle', 'During baseline, recovery, and Wed 2 Dec Idle Day (09:00–18:00), touch nothing and never connect a laptop to the testbed Wi-Fi. Battery sensors (DOOR1, DOOR2, SMOKE1, SMOKE2) are excluded from E1–E4 and must not be triggered during runs.'],
+];
+
 export function HelpPage() {
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="How to use" eyebrow="Benign capture: activity schedule and run log" />
+      <PageHeader title="How to use" eyebrow="Main Run · 4-Day Capture Protocol (Sat 28 Nov – Wed 2 Dec 2026)" />
       <div className="flex flex-col gap-6">
-        <Card title="Rules">
+        <Card title="Main Run Rules & Protocol">
           <dl className="gap-x-10 xl:columns-2">
-            {HOW_TO_USE.map(([k, v]) => (
+            {MAIN_RUN_RULES.map(([k, v]) => (
               <div key={k} className="grid break-inside-avoid gap-1 border-t border-rule py-3 text-sm sm:grid-cols-[150px_1fr] sm:gap-4">
                 <dt className="font-medium">{k}</dt>
                 <dd className="m-0 text-ink-2">{v}</dd>

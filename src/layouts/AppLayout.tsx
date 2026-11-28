@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Avatar } from '@/components/ui/Badge';
-import { LinkButton } from '@/components/ui/Button';
 import { Icon, LogoMark, Wordmark, type IconName } from '@/components/ui/Icon';
 import { useAuth } from '@/hooks/useAuth';
 import { PREVIEW } from '@/lib/preview';
@@ -13,13 +12,7 @@ import { PREVIEW } from '@/lib/preview';
  * Canvas: fluid, 32px side padding, 24px gap everywhere.
  */
 const NAV: { to: string; label: string; icon: IconName }[] = [
-  { to: '/', label: 'Today', icon: 'dashboard' },
-  { to: '/main-run', label: 'Main Run (4-Day)', icon: 'capture' },
-  { to: '/run-log', label: 'Run log', icon: 'report' },
-  { to: '/progress', label: 'Progress', icon: 'run' },
-  { to: '/schedule', label: 'Schedule', icon: 'schedule' },
-  { to: '/device-map', label: 'Device map', icon: 'config' },
-  { to: '/devices', label: 'Device tracker', icon: 'device' },
+  { to: '/', label: 'Main Run (4-Day)', icon: 'capture' },
 ];
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -47,11 +40,6 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <Wordmark className="text-base" />
           <span className="text-xs text-muted">GCET IoT lab</span>
         </span>
-      </div>
-      <div className="mt-5 px-2">
-        <LinkButton to="/run-log?new=1" variant="primary" icon="plus" size="sm" className="w-full">
-          Log event
-        </LinkButton>
       </div>
       <div className="mt-6 flex flex-col gap-0.5">{NAV.map(item)}</div>
       <div className="mt-auto flex flex-col gap-3">
@@ -104,11 +92,6 @@ export function AppLayout() {
           </button>
           <LogoMark size={24} />
           <Wordmark className="text-[15px]" />
-          <div className="ml-auto">
-            <LinkButton to="/run-log?new=1" variant="primary" icon="plus" size="sm">
-              Log event
-            </LinkButton>
-          </div>
         </header>
         {PREVIEW && (
           <div className="bg-[#2a2416] px-4 py-2 text-center text-xs text-warning">Preview data (local development only) — not real events.</div>
