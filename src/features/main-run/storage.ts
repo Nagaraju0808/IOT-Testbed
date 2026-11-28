@@ -199,8 +199,8 @@ export function useMainRunStore(): MainRunStore {
         ]);
         if (!active) return;
         setState((prev) => {
-          const nextRecords = { ...prev.records };
-          const nextShifted = { ...prev.shiftedTimes };
+          const nextRecords: Record<string, EventRecord> = {};
+          const nextShifted: Record<string, ShiftedEventTimes> = {};
           for (const r of evRows ?? []) {
             const ev = EVENT_BY_KEY.get(`${r.run_date}:${r.seq}`);
             if (!ev) continue;
